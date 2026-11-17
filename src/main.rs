@@ -256,12 +256,7 @@ fn main() -> anyhow::Result<()> {
                     app.on_mouse(m);
                     dirty = true;
                 }
-                Event::Resize(..) => dirty = true,
-                Event::FocusLost => app.focused = false,
-                Event::FocusGained => {
-                    app.focused = true;
-                    dirty = true;
-                }
+                Event::Resize(..) | Event::FocusGained => dirty = true,
                 _ => {}
             }
         }

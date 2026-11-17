@@ -555,7 +555,6 @@ pub struct App {
     pub follow_exited: Option<Instant>,
     pub cells: bool,
     pub quit: bool,
-    pub focused: bool,
     pub boot: bool,
     pub started: Instant,
     pub last_received: Instant,
@@ -664,7 +663,6 @@ impl App {
             follow_exited: None,
             cells: false,
             quit: false,
-            focused: true,
             started: now,
             last_received: now,
             last_input: now - Duration::from_secs(5),
@@ -947,7 +945,7 @@ impl App {
         let s = self.sample();
         self.fps = if self.motion == Motion::Off {
             2.
-        } else if !self.focused || self.motion == Motion::Reduced {
+        } else if self.motion == Motion::Reduced {
             4.
         } else if self.cfg.teardown.audio_enabled
             && self.cursor.is_none()
