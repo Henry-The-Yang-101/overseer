@@ -7,7 +7,6 @@ use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 
 const RAMP: &[u8] = b".,-~:;=!*#$@";
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Params {
     width: u32,
@@ -49,7 +48,6 @@ impl Params {
     }
 }
 
-#[repr(C)]
 #[derive(Clone, Copy)]
 struct SurfacePoint {
     position: [f32; 4],
@@ -105,40 +103,22 @@ fn software(p: Params, points: &[SurfacePoint]) -> Vec<u32> {
 
 #[derive(Default)]
 pub struct Renderer {
-    key: Option<(Params, bool)>,
+    key: Option<Params>,
     frame: Vec<u32>,
     resolution: usize,
     points: Vec<SurfacePoint>,
-    accelerated: bool,
-    #[cfg(target_os = "macos")]
-    metal: Option<Option<gpu::Metal>>,
 }
 impl Renderer {
-    fn render(&mut self, p: Params, accelerate: bool) -> &[u32] {
-        if self.key == Some((p, accelerate)) {
+    fn render(&mut self, p: Params) -> &[u32] {
+        if self.key == Some(p) {
             return &self.frame;
         }
         if self.resolution != p.resolution() {
             self.resolution = p.resolution();
             self.points = surface(self.resolution);
         }
-        self.accelerated = false;
-        #[cfg(target_os = "macos")]
-        if accelerate && p.scale > 0. {
-            let metal = self.metal.get_or_insert_with(|| gpu::Metal::new().ok());
-            if let Some(engine) = metal {
-                if let Some(frame) = engine.render(p, &self.points) {
-                    self.frame = frame;
-                    self.accelerated = true;
-                } else {
-                    *metal = None;
-                }
-            }
-        }
-        if !self.accelerated {
-            self.frame = software(p, &self.points);
-        }
-        self.key = Some((p, accelerate));
+        self.frame = software(p, &self.points);
+        self.key = Some(p);
         &self.frame
     }
 }
@@ -154,7 +134,7 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &App) {
     };
     let p = Params::new(r.width, r.height, a.cell_aspect, phase);
     let mut renderer = a.donut.borrow_mut();
-    let frame = renderer.render(p, a.motion == Motion::Full);
+    let frame = renderer.render(p);
     for (i, &pixel) in frame.iter().enumerate() {
         let shade = (pixel & 0xff) as usize;
         if shade == 0 {
@@ -177,93 +157,6 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &App) {
     }
 }
 
-#[cfg(target_os = "macos")]
-mod gpu {
-    use super::{Params, SurfacePoint};
-    use metal::*;
-    pub(super) struct Metal {
-        device: Device,
-        queue: CommandQueue,
-        pipeline: ComputePipelineState,
-        points: Buffer,
-        output: Buffer,
-    }
-    impl Metal {
-        pub(super) fn new() -> Result<Self, String> {
-            objc::rc::autoreleasepool(|| {
-                let device = Device::system_default().ok_or("No Metal device")?;
-                let library = device
-                    .new_library_with_source(include_str!("donut.metal"), &CompileOptions::new())?;
-                let function = library.get_function("draw_donut", None)?;
-                let pipeline = device.new_compute_pipeline_state_with_function(&function)?;
-                Ok(Self {
-                    queue: device.new_command_queue(),
-                    points: device.new_buffer(4, MTLResourceOptions::StorageModeShared),
-                    output: device.new_buffer(4, MTLResourceOptions::StorageModeShared),
-                    device,
-                    pipeline,
-                })
-            })
-        }
-        pub(super) fn render(&mut self, p: Params, points: &[SurfacePoint]) -> Option<Vec<u32>> {
-            objc::rc::autoreleasepool(|| {
-                let count = p.width as u64 * p.height as u64;
-                let mesh_bytes = std::mem::size_of_val(points) as u64;
-                if self.points.length() != mesh_bytes {
-                    // Geometry is generated in Rust and uploaded only when resolution changes.
-                    self.points = self.device.new_buffer_with_data(
-                        points.as_ptr().cast(),
-                        mesh_bytes,
-                        MTLResourceOptions::StorageModeShared,
-                    );
-                }
-                if self.output.length() < count * 4 {
-                    self.output = self
-                        .device
-                        .new_buffer(count * 4, MTLResourceOptions::StorageModeShared);
-                }
-                let command = self.queue.new_command_buffer();
-                command.set_label("Overseer donut projection + ASCII shading");
-                let clear = command.new_blit_command_encoder();
-                clear.fill_buffer(&self.output, NSRange::new(0, count * 4), 0);
-                clear.end_encoding();
-                let encoder = command.new_compute_command_encoder();
-                encoder.set_compute_pipeline_state(&self.pipeline);
-                encoder.set_bytes(
-                    0,
-                    std::mem::size_of::<Params>() as u64,
-                    (&p as *const Params).cast(),
-                );
-                encoder.set_buffer(1, Some(&self.points), 0);
-                encoder.set_buffer(2, Some(&self.output), 0);
-                let samples = points.len() as u32;
-                encoder.set_bytes(3, 4, (&samples as *const u32).cast());
-                let group = self.pipeline.thread_execution_width();
-                encoder.dispatch_thread_groups(
-                    MTLSize::new((samples as u64).div_ceil(group), 1, 1),
-                    MTLSize::new(group, 1, 1),
-                );
-                encoder.end_encoding();
-                command.commit();
-                command.wait_until_completed();
-                if command.status() != MTLCommandBufferStatus::Completed {
-                    return None;
-                }
-                // Completion makes the shared atomic depth/shade buffer safe to read.
-                Some(
-                    unsafe {
-                        std::slice::from_raw_parts(
-                            self.output.contents().cast::<u32>(),
-                            count as usize,
-                        )
-                    }
-                    .to_vec(),
-                )
-            })
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,7 +175,7 @@ mod tests {
         );
         assert!(front.iter().any(|v| v & 255 >= 10));
         assert!(front.iter().any(|v| v & 255 == 1));
-        // Check geometry before either renderer can silently discard clipped samples.
+        // Check geometry before rasterization can discard clipped samples.
         let envelope_points = surface(160);
         for (w, h, aspect) in [(10, 5, 2.05), (23, 11, 2.05), (49, 24, 2.05), (80, 40, 1.6)] {
             let mut scale = None;
@@ -306,7 +199,7 @@ mod tests {
             let mut renderer = Renderer::default();
             for step in 0..16 {
                 let p = Params::new(w, h, 2., step as f32 / 16.);
-                let frame = renderer.render(p, false);
+                let frame = renderer.render(p);
                 assert_eq!(frame.len(), w as usize * h as usize);
                 assert!(frame.iter().all(|v| v & 255 <= RAMP.len() as u32));
                 if w >= 28 {
@@ -328,9 +221,9 @@ mod tests {
             software(Params::new(80, 40, 2., 0.1), &points)
         );
         let mut renderer = Renderer::default();
-        renderer.render(p, false);
+        renderer.render(p);
         let cached = renderer.frame.as_ptr();
-        renderer.render(p, false);
+        renderer.render(p);
         assert_eq!(cached, renderer.frame.as_ptr());
         let mut anim = crate::motion::Anim::default();
         let s = crate::metrics::demo("idle", 0.);
@@ -345,39 +238,5 @@ mod tests {
             anim.tick(&s, 0.1, motion, live, 30.);
             assert_eq!(anim.phases["donut"], phase);
         }
-    }
-    #[cfg(target_os = "macos")]
-    #[test]
-    #[ignore = "requires a real Metal device; run explicitly on macOS"]
-    fn metal_matches_rust_and_survives_resize() {
-        let mut renderer = Renderer::default();
-        renderer.render(Params::new(80, 24, 2., 0.37), true);
-        assert!(renderer.accelerated, "Metal initialization failed");
-        let mut elapsed = std::time::Duration::ZERO;
-        for (w, h) in [(80, 24), (160, 60), (28, 6)] {
-            for frame in 0..12 {
-                let p = Params::new(w, h, 2., frame as f32 / 12.);
-                let start = std::time::Instant::now();
-                let actual = renderer.render(p, true).to_vec();
-                elapsed += start.elapsed();
-                assert!(renderer.accelerated, "Metal compilation/dispatch failed");
-                let expected = software(p, &renderer.points);
-                // Tiny FP differences can move a boundary sample to the next cell.
-                let difference = actual
-                    .iter()
-                    .zip(&expected)
-                    .filter(|(a, b)| (**a & 255) != (**b & 255))
-                    .count();
-                assert!(
-                    (difference as f32 / actual.len() as f32) < 0.01,
-                    "GPU/CPU mismatch: {difference} cells"
-                );
-                assert!(actual.iter().any(|v| *v != 0));
-            }
-        }
-        eprintln!(
-            "Metal donut: {:.3} ms/frame (warm pipeline; includes resizes)",
-            elapsed.as_secs_f64() * 1000. / 36.
-        );
     }
 }
