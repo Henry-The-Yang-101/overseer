@@ -179,10 +179,21 @@ fn filters_expansion_and_escape_are_safe() {
 #[test]
 fn paused_replay_pins_telemetry_task_values_and_energy() {
     let mut a = app();
+    assert_eq!(a.history.len(), 1);
+    for code in [KeyCode::Char(' '), KeyCode::Char(',')] {
+        key(&mut a, code);
+        assert!(a.cursor.is_none());
+    }
+    key(&mut a, KeyCode::Char('R'));
+    for time in 180..190 {
+        a.ingest(metrics::demo("balanced", time as f64));
+    }
+    assert_eq!(a.history.front().unwrap().at, 179.);
+    assert_eq!(a.history.len(), 11);
     a.follow = Some(a.rows[0].process.clone());
     a.act(Action::PlayPause);
     let before = a.sample();
-    for time in 180..200 {
+    for time in 190..200 {
         a.ingest(metrics::demo("gpu-burst", time as f64));
     }
     let after = a.sample();
@@ -191,7 +202,7 @@ fn paused_replay_pins_telemetry_task_values_and_energy() {
     assert_eq!(before.processes[0].cpu, after.processes[0].cpu);
     a.act(Action::Step(-10));
     let snapshot = a.sample();
-    assert_eq!(snapshot.at, 169.);
+    assert_eq!(snapshot.at, 179.);
     assert!(snapshot.process_at <= snapshot.at);
     let followed = a.displayed_follow().unwrap();
     assert_eq!(
@@ -205,6 +216,18 @@ fn paused_replay_pins_telemetry_task_values_and_energy() {
     );
     a.act(Action::Live);
     assert_eq!(a.sample().at, 199.);
+    a.act(Action::Step(-10));
+    assert_eq!(a.sample().at, 189.);
+    key(&mut a, KeyCode::Char('R'));
+    assert!(a.cursor.is_none() && a.frozen.is_none() && !a.playing);
+    assert_eq!(a.sample().at, 199.);
+    assert_eq!(a.history.len(), 1);
+    a.ingest(metrics::demo("balanced", 200.));
+    assert_eq!(a.history.len(), 1);
+    key(&mut a, KeyCode::Char('R'));
+    a.ingest(metrics::demo("balanced", 201.));
+    assert_eq!(a.history.len(), 2);
+    assert_eq!(a.history.front().unwrap().at, 200.);
     let s = metrics::demo("idle", 1.);
     let mut anim = overseer::motion::Anim::default();
     anim.tick(&s, 0.1, overseer::motion::Motion::Full, true, 30.);

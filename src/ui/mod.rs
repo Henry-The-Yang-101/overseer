@@ -349,6 +349,11 @@ fn chrome(b: &mut ratatui::buffer::Buffer, r: Rect, a: &mut App, size: SizeClass
 }
 fn timeline(b: &mut ratatui::buffer::Buffer, r: Rect, a: &mut App) {
     let t = &a.theme;
+    if !a.replay_enabled {
+        a.rail = Rect::default();
+        line(b, r, 0, "Replay off · R to record", t.muted);
+        return;
+    }
     let end = a.latest_time();
     let start =
         (end - crate::app::WINDOWS[a.window] as f64).max(a.history.front().map_or(0., |s| s.at));
@@ -398,7 +403,7 @@ fn timeline(b: &mut ratatui::buffer::Buffer, r: Rect, a: &mut App) {
         r,
         r.width.saturating_sub(6),
         0,
-        if a.cursor.is_some() { "PAST" } else { "NOW" },
+        if a.cursor.is_some() { "PAST" } else { "REC" },
         if a.cursor.is_some() { t.accent } else { t.ok },
     );
     if r.height > 2 {

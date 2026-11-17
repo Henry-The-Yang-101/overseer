@@ -150,6 +150,7 @@ fn main() -> anyhow::Result<()> {
             w > 0 && h > 0 && w <= 500 && h <= 200,
             "size must be within 1x1 and 500x200"
         );
+        app.act(overseer::app::Action::ToggleReplay);
         app.history.clear();
         for i in 0..=c.at.clamp(0., 3600.) as usize {
             app.ingest(metrics::demo(&c.scenario, i as f64));

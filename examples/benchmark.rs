@@ -95,6 +95,7 @@ fn main() {
     cfg.ui.onboarding_seen = true;
     cfg.ui.motion = "off".into();
     let mut app = App::new(cfg, Some("balanced".into()));
+    app.act(Action::ToggleReplay);
     app.motion = Motion::Off;
     let seed = metrics::demo("balanced", 0.);
     let mut procs = Vec::new();

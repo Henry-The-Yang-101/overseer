@@ -259,6 +259,7 @@ pub enum Action {
     Tree,
     Follow,
     Signal,
+    ToggleReplay,
     PlayPause,
     Step(i32),
     Spike(i32),
@@ -302,6 +303,7 @@ pub fn commands() -> Vec<Command> {
         ("Show keyboard controls", "?", Action::Help),
         ("Show connected physical ports", "p", Action::Ports),
         ("Toggle caffeinate", "c", Action::Caffeinate),
+        ("Toggle replay recording", "R", Action::ToggleReplay),
         ("Pause / play history", "Space", Action::PlayPause),
         ("Return to live", "End", Action::Live),
         ("Next history spike", "}", Action::Spike(1)),
@@ -436,6 +438,7 @@ pub fn map_key(k: KeyEvent, s: Screen) -> Option<Action> {
         Enter => Action::Inspect,
         Char('z') => Action::Zoom,
         Esc => Action::Back,
+        Char('R') => Action::ToggleReplay,
         Char(' ') => Action::PlayPause,
         Char(',') => Action::Step(-1),
         Char('.') => Action::Step(1),
@@ -530,6 +533,8 @@ pub struct App {
     pub theme: Theme,
     pub motion: Motion,
     pub demo: Option<String>,
+    pub(crate) replay_enabled: bool,
+    /// Contains only the latest sample while replay is off.
     pub history: VecDeque<Arc<Sample>>,
     pub empty: Arc<Sample>,
     pub cursor: Option<f64>,
@@ -636,6 +641,7 @@ impl App {
             theme,
             motion,
             demo,
+            replay_enabled: false,
             history: VecDeque::new(),
             empty: Arc::new(Sample::default()),
             cursor: None,
@@ -741,8 +747,10 @@ impl App {
             }
         }
         if let Some(prev) = self.history.back() {
-            self.system_events
-                .extend(metrics::insights::events(prev, &s));
+            if self.replay_enabled {
+                self.system_events
+                    .extend(metrics::insights::events(prev, &s));
+            }
             let dt = (s.at - prev.at).clamp(0., 5.);
             if let Some(w) = s.system_power.value() {
                 self.energy_wh += *w as f64 * dt / 3600.;
@@ -792,6 +800,18 @@ impl App {
         s.energy_wh = self.energy_wh;
         self.anim.ingest(&s);
         self.last_received = Instant::now();
+        if self.replay_enabled {
+            self.retain_replay_sample(s);
+        } else {
+            self.history.clear();
+            self.history.push_back(Arc::new(s));
+        }
+        if self.last_input.elapsed() > Duration::from_millis(1500) || self.rows.is_empty() {
+            self.refresh_rows(false);
+        }
+    }
+
+    fn retain_replay_sample(&mut self, s: Sample) {
         let v = s.cpu.max(s.gpu.value().copied().unwrap_or(0.));
         let prior: Vec<_> = self
             .history
@@ -816,7 +836,9 @@ impl App {
         }
         // Retain full process tables every 15s; the newest live table stays at 5s cadence.
         // Shared metadata and Arc snapshots keep one hour of history bounded.
-        if let Some(prev) = self.history.back_mut() {
+        if !self.archive_processes.is_empty()
+            && let Some(prev) = self.history.back_mut()
+        {
             let prev = Arc::make_mut(prev);
             prev.processes = self.archive_processes.clone();
             prev.process_at = self.archive_process_at.max(0.);
@@ -850,9 +872,6 @@ impl App {
         {
             self.cursor = Some(first.at);
             self.toast("history", "Oldest retained sample reached".into(), false);
-        }
-        if self.last_input.elapsed() > Duration::from_millis(1500) || self.rows.is_empty() {
-            self.refresh_rows(false);
         }
     }
     pub fn toast(&mut self, key: &str, text: String, critical: bool) {
@@ -1460,6 +1479,29 @@ impl App {
                     }
                 }
             }
+            Action::ToggleReplay => {
+                self.replay_enabled = !self.replay_enabled;
+                if self.replay_enabled {
+                    self.info("Replay recording on".into());
+                } else {
+                    self.history = self.history.pop_back().into_iter().collect();
+                    self.archive_processes = Arc::default();
+                    self.archive_process_at = -15.;
+                    self.spike_marks = Vec::new();
+                    self.system_events = VecDeque::new();
+                    self.rail = Rect::default();
+                    if self.cursor.is_some() {
+                        self.act(Action::Live);
+                    }
+                    self.info("Replay recording off · saved history cleared".into());
+                }
+            }
+            Action::PlayPause | Action::Step(_) | Action::Spike(_)
+                if self.screen == Screen::ControlCenter => {}
+            Action::PlayPause | Action::Step(_) | Action::Spike(_) if !self.replay_enabled => {
+                self.info("Replay is off · R to record".into());
+            }
+            Action::PlayPause | Action::Step(_) if self.history.is_empty() => {}
             Action::PlayPause => {
                 if self.cursor.is_none() || self.playing {
                     let snapshot = self.sample();
@@ -2051,6 +2093,9 @@ impl App {
         }
     }
     fn scrub(&mut self, x: u16) {
+        if !self.replay_enabled || self.history.is_empty() {
+            return;
+        }
         self.frozen = None;
         let end = self.latest_time();
         let first = self.history.front().map_or(end, |s| s.at);

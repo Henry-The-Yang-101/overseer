@@ -450,7 +450,7 @@ fn help(b: &mut Buffer, r: Rect, a: &App) {
             "             ↑ / ↓ switch players · ← / → seek 10s",
             "             + / − volume · m mute · e audio capture",
             "",
-            "t theme · a motion · : commands · Esc close · q quit",
+            "R replay recording · t theme · a motion · : commands · q quit",
         ]
     } else {
         vec![
@@ -465,7 +465,7 @@ fn help(b: &mut Buffer, r: Rect, a: &App) {
             "          Enter inspects · z zooms · m telemetry cells · L labels",
             "          H highlights · o mirrors · p connected ports · c caffeinate",
             "",
-            "HISTORY   Space pause / play · , . step · < > step ten",
+            "HISTORY   R record · Space pause/play · , . step · < > step ten",
             "          { } spikes · [ ] window · + - speed · End returns live",
             "LOOK      t theme · a motion · : command palette · ? help",
             "MOUSE     Click page / part / task · double-click inspect",

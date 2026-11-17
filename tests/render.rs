@@ -9,7 +9,11 @@ fn app(scenario: &str) -> App {
     let mut c = Config::default();
     c.ui.onboarding_seen = true;
     c.ui.motion = "off".into();
-    App::new(c, Some(scenario.into()))
+    let mut a = App::new(c, None);
+    a.act(Action::ToggleReplay);
+    a.act(Action::Demo(scenario.into()));
+    a.toasts.clear();
+    a
 }
 fn render(a: &mut App, w: u16, h: u16) -> String {
     let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
