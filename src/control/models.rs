@@ -89,6 +89,43 @@ impl Mesh {
             )
         });
     }
+    // Sweep a bevel around a rounded rectangle. The corner radius is independent
+    // of the thickness, so thin screens and circular lens rings keep a flat face.
+    fn plate(&mut self, center: V, half: V, radius: f32, albedo: f32) {
+        let bevel = (half.2 * 0.65).min(radius * 0.55);
+        self.surface(36, 9, 0, albedo, |u, v| {
+            let index = (u * 36.).round() as usize % 36;
+            let corner = index / 9;
+            let angle = (corner as f32 + (index % 9) as f32 / 8.) * PI / 2.;
+            let (sy, sx) = angle.sin_cos();
+            let x = if corner == 0 || corner == 3 {
+                half.0 - radius
+            } else {
+                radius - half.0
+            };
+            let y = if corner < 2 {
+                half.1 - radius
+            } else {
+                radius - half.1
+            };
+            let band = (v * 9.).round() as i32;
+            let side = if band <= 4 { -1. } else { 1. };
+            if band == 0 || band == 9 {
+                return (center.plus(V(0., 0., side * half.2)), V(0., 0., side));
+            }
+            let theta = side * (band - 4).min(5 - band).abs() as f32 * PI / 6.;
+            let (nz, nr) = theta.sin_cos();
+            let r = radius - bevel + nr * bevel;
+            (
+                center.plus(V(
+                    x + r * sx,
+                    y + r * sy,
+                    side * (half.2 - bevel) + nz * bevel,
+                )),
+                V(nr * sx, nr * sy, nz),
+            )
+        });
+    }
     fn rounded_box(&mut self, c: V, r: V, round: f32, albedo: f32) {
         // Six curved cube faces preserve broad flat panels and smooth corner normals.
         for axis in 0..3 {
@@ -199,41 +236,82 @@ pub fn load(key: &str) -> Mesh {
             let tablet = key == "ipad-pro";
             let w = if tablet { 0.98 } else { 0.65 };
             let h = 1.35;
-            m.rounded_box(V(0., 0., 0.), V(w, h, 0.085), 0.08, 0.75);
-            m.rounded_box(
-                V(0., 0., 0.083),
-                V(w - 0.045, h - 0.045, 0.015),
-                0.013,
-                0.10,
+            let corner = if tablet { 0.13 } else { 0.20 };
+            let rim = if tablet { 0.073 } else { 0.042 };
+            m.plate(V::default(), V(w, h, 0.076), corner, 0.74);
+            m.plate(
+                V(0., 0., 0.076),
+                V(w - 0.012, h - 0.012, 0.012),
+                corner - 0.012,
+                0.025,
             );
-            m.rounded_box(
-                V(0., h - 0.09, 0.106),
-                V(if tablet { 0.04 } else { 0.20 }, 0.035, 0.012),
-                0.011,
-                0.02,
+            m.plate(
+                V(0., 0., 0.088),
+                V(w - rim, h - rim, 0.006),
+                corner - rim,
+                0.18,
             );
-            m.rounded_box(
-                V(-w + 0.27, h - 0.27, -0.11),
-                V(0.23, 0.23, 0.045),
-                0.04,
-                0.4,
-            );
-            for (x, y) in [
-                (-w + 0.16, h - 0.15),
-                (-w + 0.16, h - 0.38),
-                (-w + 0.39, h - 0.27),
-            ] {
-                m.ellipsoid(V(x, y, -0.16), V(0.088, 0.088, 0.03), 0.09);
+            if !tablet {
+                m.plate(V(0., h - 0.108, 0.096), V(0.18, 0.043, 0.006), 0.043, 0.018);
+                m.plate(V(0., 0.56, 0.097), V(0.30, 0.014, 0.004), 0.013, 0.59);
+                m.plate(V(0., 0.45, 0.097), V(0.18, 0.012, 0.004), 0.011, 0.42);
             }
-            m.source = "Approximate model".into();
+            // Raised camera island, polished rings, lens glass and flash.
+            let x = w - 0.34;
+            let y = h - 0.34;
+            m.plate(V(x, y, -0.093), V(0.272, 0.272, 0.04), 0.088, 0.52);
+            for (dx, dy) in [(0.11, 0.125), (0.11, -0.125), (-0.112, 0.)]
+                .into_iter()
+                .take(if tablet { 2 } else { 3 })
+            {
+                m.plate(
+                    V(x + dx, y + dy, -0.158),
+                    V(0.107, 0.107, 0.029),
+                    0.107,
+                    0.95,
+                );
+                m.plate(
+                    V(x + dx, y + dy, -0.19),
+                    V(0.085, 0.085, 0.009),
+                    0.085,
+                    0.027,
+                );
+                m.ellipsoid(V(x + dx, y + dy, -0.197), V(0.044, 0.044, 0.016), 0.20);
+            }
+            m.ellipsoid(V(x - 0.11, y + 0.164, -0.136), V(0.05, 0.05, 0.012), 1.2);
+            m.ellipsoid(V(x - 0.11, y - 0.164, -0.136), V(0.045, 0.045, 0.016), 0.12);
+            for (side, y) in [(-1., 0.34), (-1., 0.68), (1., 0.42)] {
+                m.rounded_box(V(side * w, y, 0.), V(0.016, 0.132, 0.032), 0.014, 0.4);
+            }
+            if tablet {
+                for x in [-0.1, 0., 0.1] {
+                    m.ellipsoid(V(x, -1.17, -0.079), V(0.029, 0.029, 0.009), 0.21);
+                }
+            }
         }
         "buds-fe" => {
-            m.rounded_box(V(0., -0.65, 0.), V(0.85, 0.30, 0.65), 0.25, 0.85);
-            m.rounded_box(V(0., -0.10, -0.55), V(0.84, 0.45, 0.13), 0.12, 0.70);
-            for x in [-0.8, 0.8] {
-                m.ellipsoid(V(x, 0.65, 0.), V(0.32, 0.38, 0.29), 0.65);
-                m.ellipsoid(V(x * 0.81, 0.46, 0.16), V(0.14, 0.14, 0.20), 0.20);
-                m.rounded_box(V(x, 0.70, 0.25), V(0.22, 0.24, 0.06), 0.05, 0.45);
+            m.rounded_box(V(0., -0.67, 0.), V(0.85, 0.31, 0.65), 0.25, 0.85);
+            m.rounded_box(V(0., -0.39, 0.), V(0.78, 0.08, 0.58), 0.075, 0.69);
+            m.ellipsoid(V(0., -0.59, 0.646), V(0.04, 0.026, 0.014), 0.1);
+            m.plate(V(0., 0.08, -0.63), V(0.84, 0.57, 0.13), 0.275, 0.85);
+            m.plate(V(0., 0.08, -0.50), V(0.75, 0.49, 0.023), 0.22, 0.42);
+            for (i, side) in [-1., 1.].into_iter().enumerate() {
+                let x = side * 0.37;
+                m.ellipsoid(V(x, -0.31, 0.03), V(0.29, 0.055, 0.33), 0.13);
+                m.ellipsoid(V(x, 0.11, -0.51), V(0.29, 0.33, 0.12), 0.72);
+                let start = m.vertices.len();
+                m.ellipsoid(V(x, 0., 0.), V(0.315, 0.345, 0.285), 0.80);
+                m.ellipsoid(V(x * 0.46, -0.17, 0.08), V(0.147, 0.15, 0.177), 0.18);
+                m.plate(V(x, 0.04, 0.238), V(0.22, 0.246, 0.085), 0.15, 0.32);
+                m.plate(V(x, 0.04, 0.321), V(0.177, 0.203, 0.009), 0.12, 0.58);
+                m.ellipsoid(
+                    V(x + side * 0.052, 0.15, 0.331),
+                    V(0.025, 0.025, 0.01),
+                    0.04,
+                );
+                for v in &mut m.vertices[start..] {
+                    v.part = i as u32 + 1;
+                }
             }
         }
         _ => m.rounded_box(V(0., 0., 0.), V(0.85, 1., 0.25), 0.2, 0.7),

@@ -106,7 +106,7 @@ fn cam(key: &str, t: f32) -> (f32, f32, f32) {
         "aula-f99" | "keychron-k8" => (0.18 + a * 0.25, 0.86, 1.21),
         "mouse" => (-0.4 + a * 0.55, 0.78, 1.1),
         "iphone" | "ipad-pro" => (2.68 + a * 0.54, 0.09, 0.97),
-        "buds-fe" => (0.17 + a * 0.5, 0.24, 1.24),
+        "buds-fe" => (0.18 + a * 0.42, 0.45, 1.13),
         _ => (0.25 + a * 0.52, 0.2, 1.),
     }
 }
@@ -173,7 +173,7 @@ impl View {
             aspect,
             yaw: ang,
             pitch,
-            opening: if m.airpods { t } else { 0. },
+            opening: if m.airpods || key == "buds-fe" { t } else { 0. },
         };
         // Frozen poses (including disconnected devices) need no mesh work.
         let (old, rendered) = self
@@ -243,6 +243,17 @@ fn rasterize(b: &mut Buffer, m: &Mesh, pose: &Pose, zoom: f32, theme: &Theme) {
                     ));
                     n = n.yaw(s * 0.28 * spread);
                 }
+            } else if pose.key == "buds-fe" && v.part > 0 {
+                let side = if v.part == 1 { -1. } else { 1. };
+                let up = smooth((t - 0.08) / 1.08);
+                let spread = smooth((t - 0.36) / 1.12);
+                let pivot = V(0.37 * side, 0., 0.);
+                p = p.minus(pivot).yaw(side * 0.46 * spread).plus(pivot).plus(V(
+                    0.67 * side * spread,
+                    -0.30 + 1.03 * up,
+                    0.03 + 0.14 * spread,
+                ));
+                n = n.yaw(side * 0.46 * spread);
             }
             p = p.yaw(ang).pitch(pitch);
             n = n.yaw(ang).pitch(pitch);
@@ -296,7 +307,16 @@ fn rasterize(b: &mut Buffer, m: &Mesh, pose: &Pose, zoom: f32, theme: &Theme) {
                 let n = n0.scaled(u).plus(n1.scaled(v)).plus(n2.scaled(r)).unit();
                 let albedo = (u * a0 + v * a1 + r * a2).powf(1.24);
                 let rim = (1. - n.2.abs()).powi(3);
-                let spec = n.dot(half).max(0.).powi(32) * 0.52;
+                let mut spec = n.dot(half).max(0.).powi(32) * 0.52;
+                if matches!(pose.key, "iphone" | "ipad-pro") {
+                    // A broad studio reflection on the rear housing, narrower on the glass.
+                    let axis = (xf - w as f32 * 0.5 + 0.44 * (yf - h as f32 * 0.5)) / scale;
+                    let glass = ang.cos() > 0.;
+                    let delta = axis - 1.5 * n.0;
+                    let width = if glass { 0.12 } else { 0.66 };
+                    spec += n.2.max(0.) * (if glass { 0.22 } else { 0.16 })
+                        / (1. + (delta / width).powi(2));
+                }
                 let fill = n.dot(back).max(0.).powi(2);
                 let base = albedo * (0.14 + 0.94 * n.dot(light).max(0.) + 0.17 * n.1.max(0.));
                 pixel[idx] = (base, spec + rim * 0.34, fill + rim * 0.31);
