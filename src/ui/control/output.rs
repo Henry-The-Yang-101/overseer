@@ -248,7 +248,7 @@ fn visualizer(b: &mut Buffer, r: Rect, a: &App, muted: bool) {
     let aspect = a.cell_aspect.clamp(1., 3.) * 0.5;
     let cx = stage.width as f32 - 0.5;
     let cy = stage.height as f32 * 2. - 0.5;
-    let radius = (cy * 0.90).min(cx * 0.34 / aspect);
+    let radius = (cy * 0.96).min(cx * 0.37 / aspect);
     let scene = Scene {
         theme: &a.theme,
         time: phase(a),
