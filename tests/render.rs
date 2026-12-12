@@ -103,6 +103,8 @@ fn representative_layouts() {
         let unselected = render(&mut a, w, h);
         assert_eq!(a.selection, None);
         assert!(!unselected.contains("┏ FANS"));
+        assert!(!unselected.contains("SYSTEM LOAD"));
+        assert!(!unselected.contains("CONNECTIONS"));
         assert!(!unselected.contains("SYSTEM ON CHIP"));
         assert!(!unselected.contains("ORIENTATION"));
         assert!(!unselected.contains("PORTS ·"));

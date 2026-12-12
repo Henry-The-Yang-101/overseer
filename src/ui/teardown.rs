@@ -429,14 +429,12 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
     let t = a.theme.clone();
     let sample = a.sample();
     let verified = sample.machine.model == "Mac16,8";
-    let sidebar = if size == SizeClass::Wide { 36 } else { 0 };
-    let content = Rect::new(
-        r.x,
-        r.y,
-        r.width
-            .saturating_sub(sidebar + if sidebar > 0 { 1 } else { 0 }),
-        r.height,
-    );
+    const SIDEBAR_WIDTH: u16 = 36;
+    let sidebar = a.selection.filter(|_| size == SizeClass::Wide);
+    let mut content = r;
+    if sidebar.is_some() {
+        content.width = content.width.saturating_sub(SIDEBAR_WIDTH + 1);
+    }
     let title = if verified {
         "MACBOOK PRO 14 / M4 PRO"
     } else {
@@ -469,7 +467,7 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
     );
     dotted_background(b, available, &t, a.cfg.ui.glyphs == "ascii");
     // Keep room for the stereo envelopes even when the inspector is open.
-    let board = if sidebar > 0 {
+    let board = if sidebar.is_some() {
         inner(available, 7, 0)
     } else {
         available
@@ -491,15 +489,9 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
             t.muted,
         );
     }
-    if sidebar > 0 {
-        let rail = Rect::new(content.right() + 1, r.y, sidebar, r.height);
-        if let Some(part) = a.selection {
-            selected(b, rail, a, part);
-        } else {
-            let lower = (rail.height / 3).max(11);
-            overview(b, row(rail, 0, rail.height - lower), a);
-            attachments(b, row(rail, rail.height - lower, lower), a);
-        }
+    if let Some(part) = sidebar {
+        let rail = Rect::new(content.right() + 1, r.y, SIDEBAR_WIDTH, r.height);
+        selected(b, rail, a, part);
     }
 }
 fn dotted_background(b: &mut Buffer, r: Rect, t: &Theme, ascii: bool) {
@@ -1501,61 +1493,6 @@ fn overview(b: &mut Buffer, r: Rect, a: &mut App) {
             Hit::Part(if p == Part::Memory { p } else { Part::Soc }),
         );
     }
-}
-fn attachments(b: &mut Buffer, r: Rect, a: &mut App) {
-    let t = &a.theme;
-    let s = a.sample();
-    let rr = frame(b, r, "CONNECTIONS", "p ports", false, t);
-    let mut y = 1;
-    if let Some(ports) = s.ports.value() {
-        for port in ports
-            .iter()
-            .filter(|p| ports::indicator(&s, p.kind, t).2 == "CONNECTED")
-        {
-            line(b, rr, y, format!("●  {}", port.kind.label()), t.ok);
-            y += 1;
-            for device in &port.devices {
-                text(
-                    b,
-                    rr,
-                    3,
-                    y,
-                    truncate(device, rr.width.saturating_sub(3) as usize),
-                    t.text,
-                );
-                y += 1;
-            }
-            y += 1;
-        }
-    }
-    if y == 1 {
-        line(
-            b,
-            rr,
-            1,
-            ports::summary(&s)
-                .trim_start_matches("PORTS · ")
-                .trim_end_matches("   [p]"),
-            t.muted,
-        );
-    }
-    if y < rr.height && s.battery.value().is_some_and(|b| b.ac) {
-        let source = crate::metrics::ports::power_input(&s);
-        if let Some(kind) = source.value() {
-            let watts = ports::find(&s, *kind)
-                .and_then(|p| p.charger_watts)
-                .or_else(|| {
-                    (!s.extra.stale(s.at))
-                        .then(|| s.extra.adapter.value()?.watts)
-                        .flatten()
-                });
-            line(b, rr, y, format!("┄  ≈ {} → BMS", kind.label()), t.battery);
-            if let Some(w) = watts {
-                text(b, rr, 3, y + 1, format!("{w:.0}W Charger"), t.text);
-            }
-        }
-    }
-    a.hitmap.add(r, 3, Hit::Ports);
 }
 fn selected(b: &mut Buffer, r: Rect, a: &mut App, part: Part) {
     let t = &a.theme;
