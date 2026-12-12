@@ -333,7 +333,7 @@ fn cpu(b: &mut Buffer, r: Rect, s: &Sample, a: &App) {
         r,
         r.height - 1,
         format!(
-            "{} · CPU {}   {}   UP {}",
+            "{} · CPU {}   {}   UP {}   ·   60s core history",
             avail(&s.power_mode, |mode| mode.label().into()),
             watts(&s.power[0]),
             temp(&s.cpu_temp, &a.cfg.units),

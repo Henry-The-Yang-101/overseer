@@ -81,18 +81,27 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
     );
     let compact = size == SizeClass::Compact;
     let name_x = if compact { 4 } else { 12 };
-    let name_w = if compact {
-        inner.width.saturating_sub(40)
-    } else {
-        (inner.width / 4).clamp(20, 38)
-    };
-    let value_x = name_x + name_w + 1;
-    let bar_x = value_x + 13;
     let bar_w = if compact {
         8
     } else {
         (inner.width / 9).clamp(8, 22)
     };
+    // Budget whole columns. Long task names can elide, numeric units must stay intact.
+    let target = match page {
+        Page::Network => 33,
+        Page::Disk => 25,
+        _ => 29,
+    };
+    let name_w = if compact {
+        inner.width.saturating_sub(40)
+    } else {
+        let free = inner
+            .width
+            .saturating_sub(name_x + 1 + 13 + bar_w + 2 + 17 + target);
+        (inner.width / 4).clamp(20, 38).min(free.max(14))
+    };
+    let value_x = name_x + name_w + 1;
+    let bar_x = value_x + 13;
     let history_x = bar_x + bar_w + 2;
     let secondary_x = if compact {
         bar_x + bar_w + 1
@@ -116,6 +125,7 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
     if !compact {
         text(b, inner, history_x, 1, "2 MIN", t.muted);
     }
+    let secondary_width = inner.width.saturating_sub(secondary_x);
     text(
         b,
         inner,
@@ -124,6 +134,8 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
         match page {
             Page::Cpu if compact => "MEM",
             Page::Disk if compact => "WRITE/s",
+            Page::Disk if secondary_width < 50 => "READ/s       WRITE/s",
+            Page::Network if !compact && secondary_width < 33 => "RX/s         TX/s",
             Page::Cpu => "CPU TIME   THREADS  MEM",
             Page::Memory => "CPU%    THREADS  COMP",
             Page::Energy => "CPU%    GPU%    WAKES",
@@ -253,7 +265,10 @@ fn draw_row(
     let color = widgets::tint(page.part(), t);
     let selected = Some(p.key()) == a.selected_process;
     if selected || pinned {
-        b.set_style(r, Style::new().bg(t.substrate));
+        b.set_style(
+            r,
+            Style::new().bg(super::theme::blend(t.panel, color, 0.17)),
+        );
     }
     let fg = if row.exited {
         t.muted
@@ -395,6 +410,7 @@ fn draw_row(
             a.cfg.ui.glyphs == "ascii",
         );
     }
+    let secondary_width = r.width.saturating_sub(secondary_x);
     let secondary = match page {
         Page::Cpu => {
             if compact {
@@ -409,7 +425,7 @@ fn draw_row(
             }
         }
         Page::Memory => format!(
-            "{:>5.1}%   {}   N/A",
+            "{:>5.1}%   {:>5}   N/A",
             p.cpu,
             avail(&p.threads, |v| v.to_string())
         ),
@@ -443,6 +459,11 @@ fn draw_row(
             }
         }
         Page::Disk if compact => rate(p.write, &a.cfg.units, false),
+        Page::Disk if secondary_width < 50 => format!(
+            "{:<12} {}",
+            rate(p.read, &a.cfg.units, false),
+            rate(p.write, &a.cfg.units, false)
+        ),
         Page::Disk => format!(
             "{:<12} {:<12} {} / {}",
             rate(p.read, &a.cfg.units, false),
@@ -453,6 +474,12 @@ fn draw_row(
         Page::Network => s.extra.traffic(p, s.at).map_or("N/A".into(), |v| {
             if compact {
                 rate(v.write, &a.cfg.units, true)
+            } else if secondary_width < 33 {
+                format!(
+                    "{:<12} {}",
+                    rate(v.read, &a.cfg.units, true),
+                    rate(v.write, &a.cfg.units, true)
+                )
             } else {
                 format!(
                     "{:<12} {:<12} {}",
@@ -467,7 +494,7 @@ fn draw_row(
 }
 pub fn overview(b: &mut Buffer, r: Rect, p: &Proc, a: &App) {
     let t = &a.theme;
-    line(b, r, 0, &p.name, t.accent);
+    line(b, r, 0, &p.name, widgets::tint(a.page.part(), t));
     line(
         b,
         r,

@@ -491,17 +491,20 @@ fn bluetooth(b: &mut Buffer, r: Rect, a: &mut App) {
         ),
         t.muted,
     );
+    a.control.portrait.area = Rect::default();
     let Some(device) = a.control.selected_device().cloned() else {
         let rr = frame(b, stage, "BLUETOOTH", "view only", false, &t);
         line(b, rr, 1, "Loading devices…", t.muted);
         return;
     };
-    let metadata_h = if stage.height >= 32 && stage.width < 88 {
-        8
-    } else if stage.height >= 22 {
-        5
-    } else {
+    let details = a.control.device_details.unwrap_or(stage.height >= 22);
+    a.control.device_details = Some(details);
+    let metadata_h = if !details {
         0
+    } else if stage.width < 86 {
+        8
+    } else {
+        5
     };
     let scene = row(stage, 0, stage.height.saturating_sub(metadata_h));
     let view = frame(
@@ -523,7 +526,6 @@ fn bluetooth(b: &mut Buffer, r: Rect, a: &mut App) {
         0,
         view.height.saturating_sub(if case { 2 } else { 1 }),
     );
-    a.control.portrait.area = Rect::default();
     // Demos can change selection without ever starting background hardware work.
     if a.demo.is_some() {
         a.control.prepare_demo_model();

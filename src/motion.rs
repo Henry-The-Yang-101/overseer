@@ -120,6 +120,8 @@ pub fn visual_rev_per_sec(rpm: u32, max: Option<u32>, blades: u32, fps: f32) -> 
 pub struct Anim {
     pub energy: Spring,
     pub cpu: Spring,
+    pub heat: Spring,
+    fan_speed: HashMap<String, Spring>,
     pub gpu: Spring,
     pub phases: HashMap<String, f32>,
     pub moods: HashMap<String, MoodTracker>,
@@ -136,6 +138,17 @@ impl Anim {
         }
     }
     pub fn tick(&mut self, s: &Sample, dt: f32, motion: Motion, live: bool, fps: f32) {
+        let heat = s
+            .cpu_temp
+            .value()
+            .copied()
+            .unwrap_or(30.)
+            .max(s.gpu_temp.value().copied().unwrap_or(30.));
+        if motion != Motion::Full || !live || self.heat.pos == 0. {
+            self.heat.snap(heat);
+        } else {
+            self.heat.step(heat, dt, 0.65);
+        }
         if motion != Motion::Full || !live {
             self.cpu.snap(s.cpu);
             self.gpu.snap(*s.gpu.value().unwrap_or(&0.));
@@ -146,13 +159,14 @@ impl Anim {
             self.energy.step(s.energy(), dt, 3.);
         }
         if motion == Motion::Reduced
+            && live
             && let Some(fans) = s.fans.value()
         {
             for f in fans {
                 self.phases.insert(
                     f.name.clone(),
                     if f.rpm > 0 {
-                        (s.at.floor() as f32 * 0.035).fract()
+                        (s.at.floor() as f32 * 0.035).rem_euclid(2.)
                     } else {
                         0.
                     },
@@ -165,6 +179,13 @@ impl Anim {
         // Decorative signal motion also runs at idle; it does not represent throughput.
         let ambient = self.phases.entry("ambient".into()).or_default();
         *ambient = (*ambient + dt / 8.).fract();
+        for (name, io, scale) in [("network", &s.network, 8e6), ("disk", &s.disk, 400e6)] {
+            if let Some(flow) = io.value() {
+                let speed = (((flow.read + flow.write) / scale) as f32).sqrt().min(1.);
+                let phase = self.phases.entry(name.into()).or_default();
+                *phase = (*phase + dt * (0.22 + speed * 0.95)).fract();
+            }
+        }
         let bms = self.phases.entry("bms".into()).or_default();
         *bms = (*bms + dt / 0.8).rem_euclid(3600.);
         let donut = self.phases.entry("donut".into()).or_default();
@@ -178,7 +199,15 @@ impl Anim {
         if let Some(fans) = s.fans.value() {
             for f in fans {
                 let p = self.phases.entry(f.name.clone()).or_default();
-                *p = (*p + visual_rev_per_sec(f.rpm, f.max, 9, fps) * dt).fract();
+                let speed = self.fan_speed.entry(f.name.clone()).or_default();
+                let target = visual_rev_per_sec(f.rpm, f.max, 9, fps);
+                if f.rpm == 0 {
+                    speed.snap(0.);
+                } else {
+                    speed.step(target, dt, 0.46);
+                }
+                // The renderer uses half a turn per unit. Preserve the hub mark through wraparound.
+                *p = (*p + (speed.pos * dt).min(0.45 / 9.)).rem_euclid(2.);
             }
         }
         for t in &s.tiers {

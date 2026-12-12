@@ -988,74 +988,58 @@ fn teardown_fan_hubs_center_readings_and_keep_them_upright() {
                                     }
                                 }
                             }
-                            let inline = w >= 160;
-                            assert_eq!(
-                                value,
-                                if inline {
-                                    rpm.to_string()
-                                } else {
-                                    format!("{rpm:04}")
-                                }
-                            );
+                            assert_eq!(value, rpm.to_string());
                             let (x, y) = digits[0];
-                            if inline {
-                                let with_unit = w >= 200;
-                                let label = if with_unit {
-                                    format!("{value} rpm")
-                                } else {
-                                    value.clone()
-                                };
-                                let row = (r.x + 1..r.right() - 1)
-                                    .map(|x| term.backend().buffer()[(x, y)].symbol())
-                                    .collect::<String>();
-                                assert_eq!(row.contains("rpm"), with_unit);
-                                assert_eq!(
-                                    (x..x + label.len() as u16)
-                                        .map(|x| term.backend().buffer()[(x, y)].symbol())
-                                        .collect::<String>(),
-                                    label
-                                );
-                                assert_eq!(
-                                    digits,
-                                    (0..value.len() as u16)
-                                        .map(|i| (x + i, y))
-                                        .collect::<Vec<_>>()
-                                );
-                                for neighbor in [x - 1, x + label.len() as u16] {
-                                    let symbol = term.backend().buffer()[(neighbor, y)].symbol();
-                                    if with_unit {
-                                        assert!(!symbol.chars().any(|c| c.is_ascii_alphanumeric()));
-                                    } else {
-                                        assert_eq!(symbol, " ");
-                                    }
-                                }
-                                let inside = ui::kit::inner(r, 1, 1);
-                                let left = (inside.width - 2) / 2;
-                                let hub_x = inside.x
-                                    + if part == Part::Fan1 {
-                                        inside.width - left - 2
-                                    } else {
-                                        left
-                                    };
-                                let offset =
-                                    x as i32 * 2 + label.len() as i32 - (hub_x as i32 * 2 + 2);
-                                let expected = if label.len().is_multiple_of(2) {
-                                    0
-                                } else if inside.width.is_multiple_of(2) {
-                                    -1
-                                } else {
-                                    1
-                                };
-                                assert_eq!(
-                                    offset, expected,
-                                    "Both labels use the same offset within their circles"
-                                );
+                            let with_unit = w >= 200;
+                            let label = if with_unit {
+                                format!("{value} rpm")
                             } else {
-                                assert_eq!(
-                                    digits,
-                                    [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)]
-                                );
+                                value.clone()
+                            };
+                            let row = (r.x + 1..r.right() - 1)
+                                .map(|x| term.backend().buffer()[(x, y)].symbol())
+                                .collect::<String>();
+                            assert_eq!(row.contains("rpm"), with_unit);
+                            assert_eq!(
+                                (x..x + label.len() as u16)
+                                    .map(|x| term.backend().buffer()[(x, y)].symbol())
+                                    .collect::<String>(),
+                                label
+                            );
+                            assert_eq!(
+                                digits,
+                                (0..value.len() as u16)
+                                    .map(|i| (x + i, y))
+                                    .collect::<Vec<_>>()
+                            );
+                            for neighbor in [x - 1, x + label.len() as u16] {
+                                let symbol = term.backend().buffer()[(neighbor, y)].symbol();
+                                if with_unit {
+                                    assert!(!symbol.chars().any(|c| c.is_ascii_alphanumeric()));
+                                } else {
+                                    assert_eq!(symbol, " ");
+                                }
                             }
+                            let inside = ui::kit::inner(r, 1, 1);
+                            let left = (inside.width - 2) / 2;
+                            let hub_x = inside.x
+                                + if part == Part::Fan1 {
+                                    inside.width - left - 2
+                                } else {
+                                    left
+                                };
+                            let offset = x as i32 * 2 + label.len() as i32 - (hub_x as i32 * 2 + 2);
+                            let expected = if label.len().is_multiple_of(2) {
+                                0
+                            } else if inside.width.is_multiple_of(2) {
+                                -1
+                            } else {
+                                1
+                            };
+                            assert_eq!(
+                                offset, expected,
+                                "Both labels use the same offset within their circles"
+                            );
                             hubs.push(digits);
                         }
                         if let Some(previous) = &positions {

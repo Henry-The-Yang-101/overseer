@@ -143,17 +143,9 @@ fn draw_impeller(
     };
     let hub_radius = |radius: f32| (radius * 0.46).max(5.5).min(radius * 0.75);
     let number = fan.rpm.to_string();
-    let inline_cy = label_y as f32 * 4. + 1.5;
-    let inline_radius = radius_at(inline_cy);
-    // Reserve at least four digits, a blank column on each side, and vertical
-    // clearance inside the circle. The layout stays stable as the speed changes.
-    let padded_half_width = number.len().max(4) as f32 + 2.;
-    let inline = inline_radius >= 5. && hub_radius(inline_radius) >= padded_half_width.hypot(3.);
-    // Center the circle on either one row or the compact two-by-two readout.
-    let cy = if inline { inline_cy } else { inline_cy + 2. };
+    let cy = label_y as f32 * 4. + 1.5;
     let radius = radius_at(cy);
-    // Units can sit a little closer to the hub edge than the number-only layout.
-    let with_unit = inline && hub_radius(radius) >= (padded_half_width + 3.).hypot(2.);
+    let with_unit = hub_radius(radius) >= (number.len().max(4) as f32 + 5.).hypot(2.);
     let color = if fan.rpm > 0 {
         theme.accent
     } else {
@@ -162,58 +154,69 @@ fn draw_impeller(
     let mut grid = BrailleGrid::new(r.width, r.height);
     if radius >= 5. {
         let hub = hub_radius(radius);
-        grid.circle(cx, cy, radius, blend(color, theme.panel, 0.35));
-        grid.circle(cx, cy, hub, color);
-        // Short, closely spaced vanes match a centrifugal intake. Halve the visual
-        // phase for twice the vane count so the existing speed limit still avoids aliasing.
+        grid.circle(cx, cy, radius, blend(color, theme.panel, 0.42));
+        let spin = phase * std::f32::consts::PI;
+        let project = |angle: f32, d: f32| {
+            let x = d * angle.cos();
+            (cx + if mirror { -x } else { x }, cy + d * angle.sin())
+        };
+        // The vane's curved leading edge catches a fixed light above the intake.
         for i in 0..18 {
-            let angle = (phase * 0.5 + i as f32 / 18.) * std::f32::consts::TAU;
-            let mut old = None;
-            for step in 0..=4 {
-                let f = step as f32 / 4.;
-                let distance = hub + 1. + (radius - hub - 1.5).max(0.) * f;
-                let x = distance * (angle - 0.25 * f).cos();
-                let point = (
-                    cx + if mirror { -x } else { x },
-                    cy + distance * (angle - 0.25 * f).sin(),
-                );
-                if let Some(from) = old {
-                    grid.line(from, point, color);
+            let angle = spin + i as f32 / 18. * std::f32::consts::TAU;
+            let mut old = project(angle, hub + 0.6);
+            for step in 1..=6 {
+                let f = step as f32 / 6.;
+                let distance = hub + 0.6 + (radius - hub - 1.2).max(0.) * f;
+                let theta = angle - 0.30 * f * f;
+                let point = project(theta, distance);
+                let gleam = 0.5 + 0.5 * (theta - 0.60 * f + 1.25).cos();
+                let tint = blend(theme.panel, color, 0.32 + 0.45 * gleam + 0.20 * f);
+                if radius > 17. {
+                    grid.line(
+                        project(theta - 0.065, distance),
+                        point,
+                        blend(tint, theme.panel, 0.40),
+                    );
                 }
-                old = Some(point);
+                grid.line(old, point, tint);
+                old = point;
             }
         }
+        grid.circle(cx, cy, hub, blend(color, theme.panel, 0.18));
+        grid.line(
+            project(spin, hub - 1.6),
+            project(spin, hub + 0.6),
+            theme.bright,
+        );
         grid.flush(r, b, ascii);
     }
     if !readout {
         return;
     }
-    let digits = if inline {
-        number
+    let digits = number;
+    // Keep the number upright and centered, including unexpected longer readings.
+    let label = if with_unit {
+        format!("{digits} rpm")
     } else {
-        format!("{:04}", fan.rpm)
+        digits
     };
-    if !inline && digits.len() == 4 {
-        for (row, value) in [&digits[..2], &digits[2..]].into_iter().enumerate() {
-            let label = Rect::new(r.x + label_x, r.y + label_y + row as u16, 2, 1);
-            b.set_style(label, Style::new().bg(theme.panel));
-            text(b, r, label_x, label_y + row as u16, value, theme.text);
-        }
-    } else {
-        // Keep the number upright and centered, including unexpected longer readings.
-        let label = if with_unit {
-            format!("{digits} rpm")
-        } else {
-            digits
-        };
-        let width = label.len() as u16;
-        let centered = r.width.saturating_sub(width) / 2;
-        // Keep the left fan's text offset within the hub on both sides. Mirroring
-        // the text's rounding separately shifts odd-width labels inside the circle.
-        let x = (label_x as i32 + centered as i32 - hub_left as i32)
-            .clamp(0, r.width.saturating_sub(width) as i32) as u16;
-        text(b, r, x, label_y, label, theme.text);
+    let width = label.len() as u16;
+    let centered = r.width.saturating_sub(width) / 2;
+    // Keep the left fan's text offset within the hub on both sides. Mirroring
+    // the text's rounding separately shifts odd-width labels inside the circle.
+    let x = (label_x as i32 + centered as i32 - hub_left as i32)
+        .clamp(0, r.width.saturating_sub(width) as i32) as u16;
+    if !with_unit {
+        text(
+            b,
+            r,
+            x.saturating_sub(1),
+            label_y,
+            " ".repeat(width as usize + 2),
+            theme.panel,
+        );
     }
+    text(b, r, x, label_y, label, theme.text);
 }
 
 fn halves(r: Rect) -> [Rect; 2] {

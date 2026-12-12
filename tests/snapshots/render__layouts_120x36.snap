@@ -3,7 +3,7 @@ source: tests/render.rs
 expression: frames
 ---
 TEARDOWN
- O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 Core CPU / 16 Core GPU / 24.0 GiB Memory / 1024…  SYNTHETIC / balanced
+ O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 CPU / 16 GPU / 24 GiB / 1024 GB                   SYNTHETIC / balanced
 
   1 Teardown   2 Systems   3 Control Center                                              THERMAL NOMINAL   SYS 19.90 W
  ╭ MACBOOK PRO 14 / M4 PRO ───────────────────────────────────────────────────────────────────────────── PHYSICAL [m] ╮
@@ -11,22 +11,22 @@ TEARDOWN
  │  ·   ·   ·   ·   ·⢰⠃      ║║║║║┃┃┃║║║║║║     ╭────── NETWORK ──────╮     ║║║║║║┃┃┃║║║║║      ⠘⡆  ·   ·   ·   ·   · │
  │                   │       ║║║║║┃┃┃║║║║║║     │   ↓391K/s ↑785K/s   │     ║║║║║║┃┃┃║║║║║       │                    │
  │  ·   ·   ·   ·   ·│       ⢸ FAN 0      ⡇═════╰─────────────────────╯═════⢸      FAN 1 ⡇       │  ·   ·   ·   ·   · │
- │                   ○ MAG─╮ ⢸ ⢀⡤⡖⠲⡒⢶⢤⡀   ⡇════════════════│════════════════⢸   ⢀⡤⡶⢒⠖⢲⢤⡀ ⡇       │                    │
- │  ·   ·   ·   ·   ·│     │ ⡜⣴⣉⣒⣬⠧⠵⣼⡸⢈⢦  ⡇          ╭─ M4 Pro ──╮          ⢸  ⡴⡁⢇⣧⠮⠼⣥⣒⣉⣦⢣ ╭HDMI ○  ·   ·   ·   ·   · │
- │                   │     │⢰⢸⡥⢒⡞ 22 ⢳⢊⠜⡇ ⡇ ┌ RAM ┈┐ │   C 40%   │ ┌┈ RAM ┐ ⢸ ⢸⠣⡑⡞ 22 ⢳⡒⢬⡇⡆│     │                    │
- │  ·   ·   ·   ·   ·○ TB1─┤⢸⢸⡔⡡⢧ 79 ⡼⠥⢚⡇ ⡇ ┊▦▦ ▫▫ ┊─│   G 24%   │─┊ ▫▫ ▦▦┊ ⢸ ⢸⡓⠬⢧ 67 ⡼⢌⢢⡇⡇│     │  ·   ·   ·   ·   · │
- │                   │     │⠈⢆⠳⡁⡎⡟⢖⢲⡛⠭⣉⠟ ⡰⠁ ┊14.0G ┊─│   53°C    │─┊ 14.0G┊ ⠈⢆ ⠻⣉⠭⢛⡖⡲⢻⢱⢈⠞⡰⠁├─TB3 ● ← USB-C 3          │
- │  ·   ·   ·   ·   ·○ TB2─┤ ⠈⠢⠈⠓⠷⠬⠦⠼⠚⠁⢀⠔⠁  └┈┈┈┈┈┈┘ │ AUTOMATIC │ └┈┈┈┈┈┈┘  ⠈⠢⡀⠈⠓⠧⠴⠥⠾⠚⠁⠔⠁ │     │   Studio Display · │
- │                   │     │   ⠈⠒⠦⠤⠤⠤⠴⠒⠁             │  ·  ·  ·  │             ⠈⠒⠦⠤⠤⠤⠴⠒⠁   │     │   USB hub          │
+ │                   ○ MAG─╮ ⢸  ⡠⢴⡲⣶⣦⣄    ⡇════════════════│════════════════⢸    ⣠⣴⣶⢖⡦⢄  ⡇       │                    │
+ │  ·   ·   ·   ·   ·│     │ ⡜⢀⢮⣻⠛⠉⠉⠛⣗⣷⡀  ⡇          ╭─ M4 Pro ──╮          ⢸  ⢀⣾⣺⠛⠉⠉⠛⣟⡵⡀⢣ ╭HDMI ○  ·   ·   ·   ·   · │
+ │                   │     │⢰⠁⢸⡿ 2279 ⣾⡇  ⡇ ┌ RAM ┈┐ │   C 40%   │ ┌┈ RAM ┐ ⢸  ⢸⣷ 2267 ⢿⡇⠈⡆│     │                    │
+ │  ·   ·   ·   ·   ·○ TB1─┤⢸ ⠈⢿⢽⣤⣀⣀⣤⣯⡳⠁  ⡇ ┊▦▦ ▫▫ ┊─│   G 24%   │─┊ ▫▫ ▦▦┊ ⢸  ⠈⢞⣽⣤⣀⣀⣤⡯⡿⠁ ⡇│     │  ·   ·   ·   ·   · │
+ │                   │     │⠈⢆  ⠙⠻⠿⠮⠗⠊   ⡰⠁ ┊14.0G ┊─│   53°C    │─┊ 14.0G┊ ⠈⢆   ⠑⠺⠵⠿⠟⠋  ⡰⠁├┄TB3 ● ← USB-C 3          │
+ │  ·   ·   ·   ·   ·○ TB2─┤ ⠈⠢⡀       ⢀⠔⠁  └┈┈┈┈┈┈┘ │ AUTOMATIC │ └┈┈┈┈┈┈┘  ⠈⠢⡀       ⢀⠔⠁ ┊     │   Studio Display · │
+ │                   │     │   ⠈⠒⠦⠤⠤⠤⠴⠒⠁             │  ·  ·  ·  │             ⠈⠒⠦⠤⠤⠤⠴⠒⠁   ┊     │   USB hub          │
  │  ·   ·   ·   ·   ·│     │            ┌ SSD ┄┄┄┄┄┐ │           │ ┌┈┈┈┈ PMU ┐             ├──SD ○   65W Charger      │
- │                   ○ 3.5─┤            ┆R209M/s   ┆ ╰───────────╯ ┊  Σ 12.4W┊             │     │                    │
- │  ·   ·   ·   ·   ·│     │            ┆W13M/s    ┆────╯│   │╰────┊  SYS 20W┊             │     │  ·   ·   ·   ·   · │
- │                   │     │            ┆384/926GiB┆     │   │     └┈┈┈┈┈┈┈┈┈┘             │     │                    │
- │  ·   ·   ·   ·   ·│     │            └┄┄┄┄┄┄┄┄┄┄┘     │   │                             │     │  ·   ·   ·   ·   · │
- │                   │     ╰─────────────────────────────╯   ╰─────────────────────────────┤     │                    │
- │  ·   ·   ·   ·   ·│                                     ╭───────────────────────────────╯     │  ·   ·   ·   ·   · │
- │                   │             ╭──────┬────────────╮   │   ╭────────────┬──────╮             │                    │
- │  ·   ·   ·   ·   ·│      ╭ CELL 1 ────╮│╭ CELL 3 ──╮│   │   │╭── CELL 4 ╮│╭──── CELL 5 ╮      │  ·   ·   ·   ·   · │
+ │                   ○ 3.5─┤            ┆R209M/s   ┆ ╰───────────╯ ┊  Σ 12.4W┊             ┊     │                    │
+ │  ·   ·   ·   ·   ·│     │            ┆W13M/s    ┆────╯│   ┊╰────┊  SYS 20W┊             ┊     │  ·   ·   ·   ·   · │
+ │                   │     │            ┆384/926GiB┆     │   ┊     └┈┈┈┈┈┈┈┈┈┘             ┊     │                    │
+ │  ·   ·   ·   ·   ·│     │            └┄┄┄┄┄┄┄┄┄┄┘     │   ┊                             ┊     │  ·   ·   ·   ·   · │
+ │                   │     ╰─────────────────────────────╯   ╰┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┤     │                    │
+ │  ·   ·   ·   ·   ·│                                     ╭┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄╯     │  ·   ·   ·   ·   · │
+ │                   │             ╭──────┬────────────╮   ┊   ╭────────────┬──────╮             │                    │
+ │  ·   ·   ·   ·   ·│      ╭ CELL 1 ────╮│╭ CELL 3 ──╮│   ┊   │╭── CELL 4 ╮│╭──── CELL 5 ╮      │  ·   ·   ·   ·   · │
  │               ▬▬▬ │ ╭───╮│█╶─╴ ╶─╴ ╶─╴│││█╶─╴ ╶─╴ ╶││╭ BMS ╮││█╶─╴ ╶─╴ ╶│││▇━━━━━━━━━━━│╭───╮ │ ▬                  │
  │  ·   ·   ·  ▬▬▬▬▬·│ │╭─╮│╰────────────╯││█╶─╴ ╶─╴ ╶│││ 82% │││█╶─╴ ╶─╴ ╶││╰────────────╯│╭─╮│ │ ▬▬   ·   ·   ·   · │
  │            ▬▬▬▬▬▬ │ ││ ││              ││█╶─╴ ╶─╴ ╶│││     │││█╶─╴ ╶─╴ ╶││              ││ ││ │ ▬▬                 │
@@ -40,7 +40,7 @@ TEARDOWN
 
  Tab select   g system page   Enter inspect   z zoom   m cells   c caffeinate   p ports   ? help
 TELEMETRY CELLS
- O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 Core CPU / 16 Core GPU / 24.0 GiB Memory / 1024…  SYNTHETIC / balanced
+ O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 CPU / 16 GPU / 24 GiB / 1024 GB                   SYNTHETIC / balanced
 
   1 Teardown   2 Systems   3 Control Center                                              THERMAL NOMINAL   SYS 19.90 W
  ╭ MACBOOK PRO 14 / M4 PRO ──────────────────────────────────────────────────────────────────────────── TELEMETRY [m] ╮
@@ -48,27 +48,27 @@ TELEMETRY CELLS
  │  ·   ·   ·   ·   ·⢰⠃      ║║║║║┃┃┃║║║║║║     ╭────── NETWORK ──────╮     ║║║║║║┃┃┃║║║║║      ⠘⡆  ·   ·   ·   ·   · │
  │                   │       ║║║║║┃┃┃║║║║║║     │   ↓391K/s ↑785K/s   │     ║║║║║║┃┃┃║║║║║       │                    │
  │  ·   ·   ·   ·   ·│       ⢸ FAN 0      ⡇═════╰─────────────────────╯═════⢸      FAN 1 ⡇       │  ·   ·   ·   ·   · │
- │                   ○ MAG─╮ ⢸ ⢀⡤⡖⠲⡒⢶⢤⡀   ⡇════════════════│════════════════⢸   ⢀⡤⡶⢒⠖⢲⢤⡀ ⡇       │                    │
- │  ·   ·   ·   ·   ·│     │ ⡜⣴⣉⣒⣬⠧⠵⣼⡸⢈⢦  ⡇          ╭─ M4 Pro ──╮          ⢸  ⡴⡁⢇⣧⠮⠼⣥⣒⣉⣦⢣ ╭HDMI ○  ·   ·   ·   ·   · │
- │                   │     │⢰⢸⡥⢒⡞ 22 ⢳⢊⠜⡇ ⡇ ┌ RAM ┈┐ │   C 40%   │ ┌┈ RAM ┐ ⢸ ⢸⠣⡑⡞ 22 ⢳⡒⢬⡇⡆│     │                    │
- │  ·   ·   ·   ·   ·○ TB1─┤⢸⢸⡔⡡⢧ 79 ⡼⠥⢚⡇ ⡇ ┊▦▦ ▫▫ ┊─│   G 24%   │─┊ ▫▫ ▦▦┊ ⢸ ⢸⡓⠬⢧ 67 ⡼⢌⢢⡇⡇│     │  ·   ·   ·   ·   · │
- │                   │     │⠈⢆⠳⡁⡎⡟⢖⢲⡛⠭⣉⠟ ⡰⠁ ┊14.0G ┊─│   53°C    │─┊ 14.0G┊ ⠈⢆ ⠻⣉⠭⢛⡖⡲⢻⢱⢈⠞⡰⠁├─TB3 ● ← USB-C 3          │
- │  ·   ·   ·   ·   ·○ TB2─┤ ⠈⠢⠈⠓⠷⠬⠦⠼⠚⠁⢀⠔⠁  └┈┈┈┈┈┈┘ │ AUTOMATIC │ └┈┈┈┈┈┈┘  ⠈⠢⡀⠈⠓⠧⠴⠥⠾⠚⠁⠔⠁ │     │   Studio Display · │
- │                   │     │   ⠈⠒⠦⠤⠤⠤⠴⠒⠁             │  ·  ·  ·  │             ⠈⠒⠦⠤⠤⠤⠴⠒⠁   │     │   USB hub          │
+ │                   ○ MAG─╮ ⢸  ⡠⢴⡲⣶⣦⣄    ⡇════════════════│════════════════⢸    ⣠⣴⣶⢖⡦⢄  ⡇       │                    │
+ │  ·   ·   ·   ·   ·│     │ ⡜⢀⢮⣻⠛⠉⠉⠛⣗⣷⡀  ⡇          ╭─ M4 Pro ──╮          ⢸  ⢀⣾⣺⠛⠉⠉⠛⣟⡵⡀⢣ ╭HDMI ○  ·   ·   ·   ·   · │
+ │                   │     │⢰⠁⢸⡿ 2279 ⣾⡇  ⡇ ┌ RAM ┈┐ │   C 40%   │ ┌┈ RAM ┐ ⢸  ⢸⣷ 2267 ⢿⡇⠈⡆│     │                    │
+ │  ·   ·   ·   ·   ·○ TB1─┤⢸ ⠈⢿⢽⣤⣀⣀⣤⣯⡳⠁  ⡇ ┊▦▦ ▫▫ ┊─│   G 24%   │─┊ ▫▫ ▦▦┊ ⢸  ⠈⢞⣽⣤⣀⣀⣤⡯⡿⠁ ⡇│     │  ·   ·   ·   ·   · │
+ │                   │     │⠈⢆  ⠙⠻⠿⠮⠗⠊   ⡰⠁ ┊14.0G ┊─│   53°C    │─┊ 14.0G┊ ⠈⢆   ⠑⠺⠵⠿⠟⠋  ⡰⠁├┄TB3 ● ← USB-C 3          │
+ │  ·   ·   ·   ·   ·○ TB2─┤ ⠈⠢⡀       ⢀⠔⠁  └┈┈┈┈┈┈┘ │ AUTOMATIC │ └┈┈┈┈┈┈┘  ⠈⠢⡀       ⢀⠔⠁ ┊     │   Studio Display · │
+ │                   │     │   ⠈⠒⠦⠤⠤⠤⠴⠒⠁             │  ·  ·  ·  │             ⠈⠒⠦⠤⠤⠤⠴⠒⠁   ┊     │   USB hub          │
  │  ·   ·   ·   ·   ·│     │            ┌ SSD ┄┄┄┄┄┐ │           │ ┌┈┈┈┈ PMU ┐             ├──SD ○   65W Charger      │
- │                   ○ 3.5─┤            ┆R209M/s   ┆ ╰───────────╯ ┊  Σ 12.4W┊             │     │                    │
- │  ·   ·   ·   ·   ·│     │            ┆W13M/s    ┆────╯│   │╰────┊  SYS 20W┊             │     │  ·   ·   ·   ·   · │
- │                   │     │            ┆384/926GiB┆     │   │     └┈┈┈┈┈┈┈┈┈┘             │     │                    │
- │  ·   ·   ·   ·   ·│     │            └┄┄┄┄┄┄┄┄┄┄┘     │   │                             │     │  ·   ·   ·   ·   · │
- │                   │     ╰─────────────────────────────╯   ╰─────────────────────────────┤     │                    │
- │  ·   ·   ·   ·   ·│                                     ╭───────────────────────────────╯     │  ·   ·   ·   ·   · │
- │                   │             ╭──────┬────────────╮   │   ╭────────────┬──────╮             │                    │
- │  ·   ·   ·   ·   ·│      ╭1 / CPU COM…╮│╭3 / UNIFI…╮│   │   │╭4 / POWER…╮│╭5 / THERMAL…╮      │  ·   ·   ·   ·   · │
- │               ▬▬▬ │ ╭───╮│ 40.0%      │││14.0 GiB …││╭ BMS ╮││ Σ 12.37 W│││     NOMINAL│╭───╮ │ ▬                  │
+ │                   ○ 3.5─┤            ┆R209M/s   ┆ ╰───────────╯ ┊  Σ 12.4W┊             ┊     │                    │
+ │  ·   ·   ·   ·   ·│     │            ┆W13M/s    ┆────╯│   ┊╰────┊  SYS 20W┊             ┊     │  ·   ·   ·   ·   · │
+ │                   │     │            ┆384/926GiB┆     │   ┊     └┈┈┈┈┈┈┈┈┈┘             ┊     │                    │
+ │  ·   ·   ·   ·   ·│     │            └┄┄┄┄┄┄┄┄┄┄┘     │   ┊                             ┊     │  ·   ·   ·   ·   · │
+ │                   │     ╰─────────────────────────────╯   ╰┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┤     │                    │
+ │  ·   ·   ·   ·   ·│                                     ╭┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄╯     │  ·   ·   ·   ·   · │
+ │                   │             ╭──────┬────────────╮   ┊   ╭────────────┬──────╮             │                    │
+ │  ·   ·   ·   ·   ·│      ╭ 1 / CPU ───╮│╭ 3 / RAM ─╮│   ┊   │╭─4 / POWER╮│╭── 5 / TEMP ╮      │  ·   ·   ·   ·   · │
+ │               ▬▬▬ │ ╭───╮│ 40.0%      │││14.0 GiB  ││╭ BMS ╮││ Σ 12.37 W│││        53°C│╭───╮ │ ▬                  │
  │  ·   ·   ·  ▬▬▬▬▬·│ │╭─╮│╰────────────╯││          │││ 82% │││ ⢀⣶⣿⣿⣦⡀  ⢠││╰────────────╯│╭─╮│ │ ▬▬   ·   ·   ·   · │
  │            ▬▬▬▬▬▬ │ ││ ││              ││⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶│││     │││⣶⣿⣿⣿⣿⣿⣿⣦⣶⣿││              ││ ││ │ ▬▬                 │
- │  ·   ·   · ▬▬▬▬▬▬·│ │╰─╯│╭2 / GPU FAB…╮││⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿│┴│  ↓  │┴│⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿││╭─6 / BATTERY╮│╰─╯│ │ ▬▬   ·   ·   ·   · │
- │             ▬▬▬▬▬ │ ╰───╯│ 23.9%      │╯│PRESSURE …│ │  ↓  │ │SYS 19.90…│╰│82% · charg…│╰───╯ │ ▬▬                 │
+ │  ·   ·   · ▬▬▬▬▬▬·│ │╰─╯│╭ 2 / GPU ───╮││⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿│┴│  ↓  │┴│⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿││╭── 6 / PACK ╮│╰─╯│ │ ▬▬   ·   ·   ·   · │
+ │             ▬▬▬▬▬ │ ╰───╯│ 23.9%      │╯│NORMAL    │ │  ↓  │ │SYS 19.90…│╰│         82%│╰───╯ │ ▬▬                 │
  │  ·   ·   ·   ·▬▬▬·⠸⡄  L  ╰────────────╯ ╰──────────╯ ╰─────╯ ╰──────────╯ ╰────────────╯  R  ⢠⠇ ▬·   ·   ·   ·   · │
  │                    ⠙⠒───────────────────────────────────────────────────────────────────────⠒⠋                     │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -77,29 +77,29 @@ TELEMETRY CELLS
 
  Tab select   g system page   Enter inspect   z zoom   m cells   c caffeinate   p ports   ? help
 cpu
- O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 Core CPU / 16 Core GPU / 24.0 GiB Memory / 1024…  SYNTHETIC / balanced
+ O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 CPU / 16 GPU / 24 GiB / 1024 GB                   SYNTHETIC / balanced
 
   1 Teardown   2 Systems   3 Control Center                                              THERMAL NOMINAL   SYS 19.90 W
- ‹  CPU  40.0%         GPU  23.9%         MEMORY 14.0G       ENERGY 19.90 W     STORAGE 222.2 MiB… NETWORK 1.1 MiB/s  ›
+ ‹  CPU 40.0%          GPU 23.9%          MEMORY 14.0G       ENERGY 19.90 W     STORAGE 222.2MiB/s NETWORK 1.1 MiB/s  ›
 
  ╭ CPU · EXECUTION FLOOR · AUTOMATIC ─────────────────────────────────────────────────────────── i details · z expand ╮
  │ PERFORMANCE 0 · ×4                       PERFORMANCE 1 · ×4                       EFFICIENCY 0 · ×4                │
  │  31.1% active · 2.69 GHz                  58.9% active · 3.42 GHz                  30.0% active · 1.57 GHz         │
  │ ╭ PCPU000 ───────╮ ╭ PCPU010 ───────╮    ╭ PCPU100 ───────╮ ╭ PCPU110 ───────╮    ╭ ECPU000 ────╮ ╭ ECPU010 ────╮  │
  │ │ [o_o]   9%     │ │ [o_o]  12%     │    │ [@_@]  84%     │ │ [@_@]  78%     │    │ (o_o)   9%  │ │ (o_o)  24%  │  │
+ │ │ ⣤⣀⣀⣀⣀⣠⣤⣶⣶⣶⣶⣤⣀⣀ │ │ ⣀⣀⣀⣀⣠⣴⣶⣶⣶⣦⣤⣀⣀⣀ │    │ ⣤⣶⣶⣶⣶⣦⣄⣀⣀⣀⣀⣤⣶⣶ │ │ ⣶⣶⣶⣶⣤⣀⣀⣀⣀⣠⣤⣶⣶⣶ │    │ ⣀⣀⣀⣀⣤⣤⣤⣀⣀⣀⣀ │ │ ⣀⣀⣀⣤⣤⣤⣀⣀⣀⣀⣀ │  │
  │ │ 1.28 GHz       │ │ 1.40 GHz       │    │ 3.95 GHz       │ │ 3.73 GHz       │    │ 1.12 GHz    │ │ 1.36 GHz    │  │
  │ ╰────────────────╯ ╰────────────────╯    ╰────────────────╯ ╰────────────────╯    ╰─────────────╯ ╰─────────────╯  │
  │ ╭ PCPU020 ───────╮ ╭ PCPU030 ───────╮    ╭ PCPU120 ───────╮ ╭ PCPU130 ───────╮    ╭ ECPU020 ────╮ ╭ ECPU030 ────╮  │
  │ │ [o_o]  37%     │ │ [>_>]  67%     │    │ [>_>]  52%     │ │ [o_o]  22%     │    │ (>_>)  40%  │ │ (>_>)  47%  │  │
+ │ │ ⣀⣀⣠⣤⣶⣶⣶⣶⣦⣄⣀⣀⣀⣀ │ │ ⣀⣠⣴⣶⣶⣶⣶⣤⣀⣀⣀⣀⣠⣴ │    │ ⣶⣶⣦⣄⣀⣀⣀⣀⣤⣴⣶⣶⣶⣦ │ │ ⣶⣤⣄⣀⣀⣀⣀⣤⣶⣶⣶⣶⣤⣄ │    │ ⣀⣀⣤⣤⣤⣀⣀⣀⣀⣀⣠ │ │ ⣀⣤⣤⣤⣀⣀⣀⣀⣀⣠⣤ │  │
  │ │ 2.27 GHz       │ │ 3.34 GHz       │    │ 2.80 GHz       │ │ 1.75 GHz       │    │ 1.62 GHz    │ │ 1.73 GHz    │  │
  │ ╰────────────────╯ ╰────────────────╯    ╰────────────────╯ ╰────────────────╯    ╰─────────────╯ ╰─────────────╯  │
  │                                                                                                                    │
- │ AUTOMATIC · CPU  9.10 W   53°C   UP 75:58:48                                                                       │
+ │ AUTOMATIC · CPU  9.10 W   53°C   UP 75:58:48   ·   60s core history                                                │
  │ P DVFS    ╷──────────╷──────────╷───────────◆────────────────────────────────────────╷  2.56 / 4.51 GHz            │
  │ E DVFS    ╷─────────────────────◆──╷───────────────────────╷─────────────────────────╷  1.46 / 2.59 GHz            │
- │ USER 31%  SYS 9%  IDLE 60%   LOAD 4.80 / 3.18 / 2.76   53°C                                                        │
- │ 20 TASKS · 310 threads visible · UP 75:58:48                                                                       │
- │ Outer = active residency · inner = frequency-scaled utilization                                                    │
+ │ USER 31%  SYS 9%  IDLE 60%   LOAD 4.80 / 3.18 / 2.76   20 tasks · 310 threads visible                              │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ╭ TOP CPU TASKS ───────────────────────────────────────────────────────────────────────────────────────── 20 · CPU ↓ ╮
  │ CPU time · 100% = one core · bars use whole-machine capacity                                                       │
@@ -114,10 +114,10 @@ cpu
 
  ←→ pages   ↑↓ tasks   Enter inspect   i stats / history / apps   / filter   z expand
 gpu
- O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 Core CPU / 16 Core GPU / 24.0 GiB Memory / 1024…  SYNTHETIC / balanced
+ O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 CPU / 16 GPU / 24 GiB / 1024 GB                   SYNTHETIC / balanced
 
   1 Teardown   2 Systems   3 Control Center                                              THERMAL NOMINAL   SYS 19.90 W
- ‹  CPU  40.0%         GPU  23.9%         MEMORY 14.0G       ENERGY 19.90 W     STORAGE 222.2 MiB… NETWORK 1.1 MiB/s  ›
+ ‹  CPU 40.0%          GPU 23.9%          MEMORY 14.0G       ENERGY 19.90 W     STORAGE 222.2MiB/s NETWORK 1.1 MiB/s  ›
 
  ╭ GPU · SHADER FABRIC ─────────────────────────────────────────── i details · z expand ╮ ╭ VISUAL ───────────────────╮
  │ ██······· ▰▰········ ▰▰······· █▰········ ▰▰········ ▰▰······· ▰▰········ ▰▰········ │ │                           │
@@ -151,10 +151,10 @@ gpu
 
  ←→ pages   ↑↓ tasks   Enter inspect   i stats / history / apps   / filter   z expand
 memory
- O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 Core CPU / 16 Core GPU / 24.0 GiB Memory / 1024…  SYNTHETIC / balanced
+ O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 CPU / 16 GPU / 24 GiB / 1024 GB                   SYNTHETIC / balanced
 
   1 Teardown   2 Systems   3 Control Center                                              THERMAL NOMINAL   SYS 19.90 W
- ‹  CPU  40.0%         GPU  23.9%         MEMORY 14.0G       ENERGY 19.90 W     STORAGE 222.2 MiB… NETWORK 1.1 MiB/s  ›
+ ‹  CPU 40.0%          GPU 23.9%          MEMORY 14.0G       ENERGY 19.90 W     STORAGE 222.2MiB/s NETWORK 1.1 MiB/s  ›
 
  ╭ MEMORY · ADDRESS MATRIX ───────────────────────────────────────────────────────────────────── i details · z expand ╮
  │ 14.0 GiB of 24.0 GiB · 1 cell ≈ 78.8 MiB · aggregate VM categories                                                 │
@@ -173,25 +173,25 @@ memory
  ╭ TOP MEMORY TASKS ─────────────────────────────────────────────────────────────────────────────────── 20 · MEMORY ↓ ╮
  │ Physical footprint · macOS task accounting · compressed bytes unavailable                                          │
  │  #  PID     NAME                         FOOTPRINT                  2 MIN            CPU%    THREADS  COMP         │
- │ 01     400  WindowServer                     1.6 GiB  ▊───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇     3.4%   6   N/A              │
- │ 02     537  rustc                            1.5 GiB  ▊───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇     9.6%   7   N/A              │
- │ 03     674  Safari                           1.4 GiB  ▋───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇    30.3%   8   N/A              │
- │ 04     811  Code Helper                      1.3 GiB  ▋───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇    38.1%   9   N/A              │
- │ 05     948  overseer                         1.3 GiB  ▋───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇    29.5%   10   N/A             │
- │ 06    1085  kernel_task                      1.2 GiB  ▌───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇    13.4%   11   N/A             │
- │ 07    1222  mds_stores                       1.1 GiB  ▌───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇     1.8%   12   N/A             │
- │ 08    1359  Music                            1.0 GiB  ▌───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇     0.9%   13   N/A             │
- │ 09    1496  python3                        972.0 MiB  ▍───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇     7.6%   14   N/A             │
+ │ 01     400  WindowServer                     1.6 GiB  ▊───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇     3.4%       6   N/A          │
+ │ 02     537  rustc                            1.5 GiB  ▊───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇     9.6%       7   N/A          │
+ │ 03     674  Safari                           1.4 GiB  ▋───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇    30.3%       8   N/A          │
+ │ 04     811  Code Helper                      1.3 GiB  ▋───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇    38.1%       9   N/A          │
+ │ 05     948  overseer                         1.3 GiB  ▋───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇    29.5%      10   N/A          │
+ │ 06    1085  kernel_task                      1.2 GiB  ▌───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇    13.4%      11   N/A          │
+ │ 07    1222  mds_stores                       1.1 GiB  ▌───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇     1.8%      12   N/A          │
+ │ 08    1359  Music                            1.0 GiB  ▌───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇     0.9%      13   N/A          │
+ │ 09    1496  python3                        972.0 MiB  ▍───────────  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇     7.6%      14   N/A          │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  5m  ⣤⣤⣤⣤⣤⣤⣤⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣠⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤◆ REC
      −02:59                                                 CPU / GPU · │ events · click to scrub
 
  ←→ pages   ↑↓ tasks   Enter inspect   i stats / history / apps   / filter   z expand
 energy
- O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 Core CPU / 16 Core GPU / 24.0 GiB Memory / 1024…  SYNTHETIC / balanced
+ O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 CPU / 16 GPU / 24 GiB / 1024 GB                   SYNTHETIC / balanced
 
   1 Teardown   2 Systems   3 Control Center                                              THERMAL NOMINAL   SYS 19.90 W
- ‹  CPU  40.0%         GPU  23.9%         MEMORY 14.0G       ENERGY 19.90 W     STORAGE 222.2 MiB… NETWORK 1.1 MiB/s  ›
+ ‹  CPU 40.0%          GPU 23.9%          MEMORY 14.0G       ENERGY 19.90 W     STORAGE 222.2MiB/s NETWORK 1.1 MiB/s  ›
 
  ╭ ENERGY · POWER FLOW · AUTOMATIC ───────────────────────────────────────────────────────────── i details · z expand ╮
  │                                                                                                                    │
@@ -203,9 +203,15 @@ energy
  │ │                 ┣▸───────────────────▸──────── ANE     0.17 W     ▎───────────────────────────────────────────   │
  │ ╰─ ↓ PACK 82%     ┃                                                                                                │
  │                   ┗▸──────────────▸───────────── REST ≈  7.53 W     ████████████████▋───────────────────────────   │
+ │                                                                                                                    │
+ │ DRAM  0.42 W · GPU SRAM  0.12 W · excluded from Σ                                                                  │
+ │ CPU · 15m                                                                                    ⢠⡄  ⢀⣤⣤   ⣠⣤⡀  ⢀⣤⣄    │
+ │ 53°C                                                                                         ⢸⣿⣦⣠⣾⣿⣿⣷⣀⣴⣿⣿⣿⣆⣠⣿⣿⣿⣧⣀⣾ │
+ │                                                                                              ⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
+ │                                                                                                                    │
  │ Σ CPU + GPU + ANE 12.37 W    SESSION 0.950 Wh    REST ≈ system − Σ                                                 │
  │ CPU 53°C  GPU 44°C   NOMINAL   fan0 2279rpm · fan1 2267rpm                                                         │
- │ ADAPTER 65 W rated · 1 sleep assertions                                                                            │
+ │ ADAPTER 65 W rated · SLEEP ASSERTIONS 1                                                                            │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ╭ TOP ENERGY TASKS ──────────────────────────────────────────────────────────────────────────────────── 20 · POWER ↓ ╮
  │ CPU POWER ≈ · measured CPU watts × CPU-time share; excludes GPU / system                                           │
@@ -213,22 +219,16 @@ energy
  │ 01     811  Code Helper                      ≈0.72 W  ████████▋───  ⣀⣀⣴⣶⣄⣀⣀⣤⣶⣦⣀⣀⣠⡄    38.1%   5.7%    27/s         │
  │ 02     674  Safari                           ≈0.57 W  ██████▉─────  ⣀⣀⣠⣾⣷⣄⣀⣀⣴⣿⣦⣀⣀⡀    30.3%   4.5%    16/s         │
  │ 03     948  overseer                         ≈0.56 W  ██████▋─────  ⣀⣤⣤⣄⣀⣀⣠⣤⣤⣀⣀⣀⣤⡄    29.5%   4.4%    26/s         │
- │ 04    1770  Terminal                         ≈0.27 W  ███▏────────  ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⡀    14.3%   N/A     27/s         │
- │ 05    1633  Finder                           ≈0.27 W  ███▏────────  ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⡀    14.0%   N/A     25/s         │
- │ 06    1085  kernel_task                      ≈0.25 W  ███ ────────  ⣠⣤⣄⣀⣀⣀⣤⣄⣀⣀⣀⣠⣤⡄    13.4%   2.0%    14/s         │
- │ 07     537  rustc                            ≈0.18 W  ██▏─────────  ⣦⣀⣀⣰⣾⣷⣄⣀⣠⣾⣿⣦⣀⡀     9.6%   1.4%    3/s          │
- │ 08    2592  node                             ≈0.18 W  ██▏─────────  ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⡀     9.4%   N/A     28/s         │
- │ 09       1  launchd                          ≈0.16 W  █▉──────────  ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⡀     8.6%   N/A     18/s         │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  5m  ⣤⣤⣤⣤⣤⣤⣤⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣠⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤◆ REC
      −02:59                                                 CPU / GPU · │ events · click to scrub
 
  ←→ pages   ↑↓ tasks   Enter inspect   i stats / history / apps   / filter   z expand
 disk
- O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 Core CPU / 16 Core GPU / 24.0 GiB Memory / 1024…  SYNTHETIC / balanced
+ O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 CPU / 16 GPU / 24 GiB / 1024 GB                   SYNTHETIC / balanced
 
   1 Teardown   2 Systems   3 Control Center                                              THERMAL NOMINAL   SYS 19.90 W
- ‹  CPU  40.0%         GPU  23.9%         MEMORY 14.0G       ENERGY 19.90 W     STORAGE 222.2 MiB… NETWORK 1.1 MiB/s  ›
+ ‹  CPU 40.0%          GPU 23.9%          MEMORY 14.0G       ENERGY 19.90 W     STORAGE 222.2MiB/s NETWORK 1.1 MiB/s  ›
 
  ╭ STORAGE · NAND ARRAY ──────────────────────────────────────────────────────────────────────── i details · z expand ╮
  │ READ 209.2 MiB/s  →   WRITE 13.0 MiB/s  ←                                                                          │
@@ -238,34 +238,34 @@ disk
  │ ╰──────────────╯  ╰──────────────╯  ╰──────────────╯  ╰──────────────╯  ╰──────────────╯                           │
  │ disk0 IOPS R 840 / W 120 · i for all devices / operation sizes                                                     │
  │ PEAK READ 219.3 MiB/s  /  WRITE 30.5 MiB/s                                                                         │
- │                                                                                                                    │
- │                                                                                                                    │
+ │  READ ▲ 219.3 MiB/s ┤                                     ⢀⡀      ⣀⣤⣴⣶⣶⣶⣤⣀⡀      ⣀⣤⣴⣶⣶⣶⣤⣄       ⣀⣤⣴⣶⣶⣶⣤⣀       ⣀⣤⣴ │
+ │ 0 · 5m/shared       ┤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠼⠿⠷⠶⠶⠶⠶⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠷⠶⠶⠶⠶⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠷⠶⠶⠶⠶⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠷⠶⠶⠶⠾⠿⠿⠿⠿ │
+ │ WRITE ▼ 219.3 MiB/s ┤                                                                                              │
  │ SINCE BOOT  READ 169.5 GiB  /  WRITE 39.1 GiB                                                                      │
  │ Macintosh HD / · 383.7 GiB / 925.7 GiB                                                                             │
- │ disk0 IOPS R 840 / W 120 · 1 volumes · i operation sizes                                                           │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ╭ TOP STORAGE TASKS ────────────────────────────────────────────────────────────────────────────────────── 20 · IO ↓ ╮
  │ READ + WRITE · bars relative to top task · sampled every 5s                                                        │
- │  #  PID     NAME                         READ + WRITE               2 MIN            READ/s       WRITE/s       RE │
- │ 01     400  WindowServer                  22.2 MiB/s  ▰▰▰▰▰▰│▰────  ⣀⣠⣾⣿⣦⣀⣀⣴⣿⣷⣄⣀⣠⡆   20.9 MiB/s   1.3 MiB/s    953 │
- │ 02     537  rustc                         11.4 MiB/s  ───▰▰▰│▰────  ⣠⣶⣿⣦⣀⣀⣴⣿⣷⣄⣀⣠⣾⡇   10.1 MiB/s   1.3 MiB/s    476 │
- │ 03     674  Safari                         4.7 MiB/s  ─────▰│▰────  ⣴⣿⣦⣀⣀⣠⣾⣷⣄⣀⣠⣶⣿⡆   3.7 MiB/s    1020.9 KiB/s 317 │
- │ 04    1359  Music                          3.0 MiB/s  ─────▰│▰────  ⣀⣴⣿⣶⣄⣀⣠⣾⣷⣄⣀⣀⣴⡇   2.7 MiB/s    300.9 KiB/s  119 │
- │ 05    1222  mds_stores                     2.9 MiB/s  ─────▰│▰────  ⣀⣀⣴⣿⣦⣀⣀⣠⣾⣷⣄⣀⣠⡄   2.7 MiB/s    130.3 KiB/s  136 │
- │ 06    1496  python3                        1.9 MiB/s  ─────▰│▰────  ⣴⣿⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⡇   1.6 MiB/s    347.2 KiB/s  106 │
- │ 07    2181  bird                           1.7 MiB/s  ─────▰│▰────  ⣀⣴⣾⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⡇   1.6 MiB/s    143.3 KiB/s  68. │
- │ 08    1085  kernel_task                    1.6 MiB/s  ─────▰│▰────  ⣄⣀⣠⣶⣿⣦⣀⣀⣴⣿⣷⣄⣀⡀   1.6 MiB/s    2.6 KiB/s    158 │
- │ 09    2044  coreaudiod                     1.3 MiB/s  ─────▰│▰────  ⣀⣀⣴⣿⣷⣄⣀⣠⣾⣿⣦⣀⣀⡄   1.3 MiB/s    41.6 KiB/s   73. │
+ │  #  PID     NAME                         READ + WRITE               2 MIN            READ/s       WRITE/s          │
+ │ 01     400  WindowServer                  22.2 MiB/s  ▰▰▰▰▰▰│▰────  ⣀⣠⣾⣿⣦⣀⣀⣴⣿⣷⣄⣀⣠⡆   20.9 MiB/s   1.3 MiB/s        │
+ │ 02     537  rustc                         11.4 MiB/s  ───▰▰▰│▰────  ⣠⣶⣿⣦⣀⣀⣴⣿⣷⣄⣀⣠⣾⡇   10.1 MiB/s   1.3 MiB/s        │
+ │ 03     674  Safari                         4.7 MiB/s  ─────▰│▰────  ⣴⣿⣦⣀⣀⣠⣾⣷⣄⣀⣠⣶⣿⡆   3.7 MiB/s    1020.9 KiB/s     │
+ │ 04    1359  Music                          3.0 MiB/s  ─────▰│▰────  ⣀⣴⣿⣶⣄⣀⣠⣾⣷⣄⣀⣀⣴⡇   2.7 MiB/s    300.9 KiB/s      │
+ │ 05    1222  mds_stores                     2.9 MiB/s  ─────▰│▰────  ⣀⣀⣴⣿⣦⣀⣀⣠⣾⣷⣄⣀⣠⡄   2.7 MiB/s    130.3 KiB/s      │
+ │ 06    1496  python3                        1.9 MiB/s  ─────▰│▰────  ⣴⣿⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⡇   1.6 MiB/s    347.2 KiB/s      │
+ │ 07    2181  bird                           1.7 MiB/s  ─────▰│▰────  ⣀⣴⣾⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⡇   1.6 MiB/s    143.3 KiB/s      │
+ │ 08    1085  kernel_task                    1.6 MiB/s  ─────▰│▰────  ⣄⣀⣠⣶⣿⣦⣀⣀⣴⣿⣷⣄⣀⡀   1.6 MiB/s    2.6 KiB/s        │
+ │ 09    2044  coreaudiod                     1.3 MiB/s  ─────▰│▰────  ⣀⣀⣴⣿⣷⣄⣀⣠⣾⣿⣦⣀⣀⡄   1.3 MiB/s    41.6 KiB/s       │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  5m  ⣤⣤⣤⣤⣤⣤⣤⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣠⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤◆ REC
      −02:59                                                 CPU / GPU · │ events · click to scrub
 
  ←→ pages   ↑↓ tasks   Enter inspect   i stats / history / apps   / filter   z expand
 network
- O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 Core CPU / 16 Core GPU / 24.0 GiB Memory / 1024…  SYNTHETIC / balanced
+ O V E R S E E R  Demo MacBook Pro / M4 Pro / 12 CPU / 16 GPU / 24 GiB / 1024 GB                   SYNTHETIC / balanced
 
   1 Teardown   2 Systems   3 Control Center                                              THERMAL NOMINAL   SYS 19.90 W
- ‹  CPU  40.0%         GPU  23.9%         MEMORY 14.0G       ENERGY 19.90 W     STORAGE 222.2 MiB… NETWORK 1.1 MiB/s  ›
+ ‹  CPU 40.0%          GPU 23.9%          MEMORY 14.0G       ENERGY 19.90 W     STORAGE 222.2MiB/s NETWORK 1.1 MiB/s  ›
 
  ╭ NETWORK · SIGNAL TRACES ───────────────────────────────────────────────────────────────────── i details · z expand ╮
  │ en0       RX  ▸───────────▸────────────▸────────────▸────────────▸────────────▸──── 390.7 KiB/s      ╮ NIC         │
@@ -283,16 +283,16 @@ network
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ╭ TOP NETWORK TASKS · TRAFFIC ─────────────────────────────────────────────────────────────────────── 20 · NETWORK ↓ ╮
  │ Measured RX + TX · external interfaces · ~5s samples · unavailable ≠ zero                                          │
- │  #  PID     NAME                         RX + TX                    2 MIN            RX/s         TX/s         SOC │
- │ 01    2729  com.apple.WebKit              78.3 KiB/s  ████████████  ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣶⣄⡀   39.1 KiB/s   39.2 KiB/s   0   │
- │ 02    1496  python3                       71.8 KiB/s  ███████████   ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣶⣄⡀   32.6 KiB/s   39.2 KiB/s   0   │
- │ 03     811  Code Helper                   58.7 KiB/s  ████████▉───  ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣦⣀⡀   39.1 KiB/s   19.6 KiB/s   17  │
- │ 04     674  Safari                        52.3 KiB/s  ████████ ───  ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣷⣄⡀   13.0 KiB/s   39.2 KiB/s   0   │
- │ 05    2455  photolibraryd                 52.2 KiB/s  ███████▉────  ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣶⣀⡀   32.6 KiB/s   19.6 KiB/s   5   │
- │ 06    2318  cloudd                        45.7 KiB/s  ███████ ────  ⣿⣦⣀⣠⣶⣿⣷⣄⣀⣴⣾⣷⣦⡀   6.5 KiB/s    39.2 KiB/s   0   │
- │ 07    1222  mds_stores                    45.7 KiB/s  ██████▉─────  ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣶⣄⡀   26.0 KiB/s   19.6 KiB/s   14  │
- │ 08    1085  kernel_task                   39.2 KiB/s  ██████ ─────  ⣴⣿⣦⣀⣀⣰⣾⣷⣄⣀⣠⣾⣿⡆   0.0 B/s      39.2 KiB/s   0   │
- │ 09    2866  Spotlight                     39.2 KiB/s  ██████──────  ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣶⣄⡀   19.5 KiB/s   19.6 KiB/s   2   │
+ │  #  PID     NAME                     RX + TX                    2 MIN            RX/s         TX/s         SOCKETS │
+ │ 01    2729  com.apple.WebKit          78.3 KiB/s  ████████████  ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣶⣄⡀   39.1 KiB/s   39.2 KiB/s   0       │
+ │ 02    1496  python3                   71.8 KiB/s  ███████████   ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣶⣄⡀   32.6 KiB/s   39.2 KiB/s   0       │
+ │ 03     811  Code Helper               58.7 KiB/s  ████████▉───  ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣦⣀⡀   39.1 KiB/s   19.6 KiB/s   17      │
+ │ 04     674  Safari                    52.3 KiB/s  ████████ ───  ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣷⣄⡀   13.0 KiB/s   39.2 KiB/s   0       │
+ │ 05    2455  photolibraryd             52.2 KiB/s  ███████▉────  ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣶⣀⡀   32.6 KiB/s   19.6 KiB/s   5       │
+ │ 06    2318  cloudd                    45.7 KiB/s  ███████ ────  ⣿⣦⣀⣠⣶⣿⣷⣄⣀⣴⣾⣷⣦⡀   6.5 KiB/s    39.2 KiB/s   0       │
+ │ 07    1222  mds_stores                45.7 KiB/s  ██████▉─────  ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣶⣄⡀   26.0 KiB/s   19.6 KiB/s   14      │
+ │ 08    1085  kernel_task               39.2 KiB/s  ██████ ─────  ⣴⣿⣦⣀⣀⣰⣾⣷⣄⣀⣠⣾⣿⡆   0.0 B/s      39.2 KiB/s   0       │
+ │ 09    2866  Spotlight                 39.2 KiB/s  ██████──────  ⣷⣄⣀⣠⣾⣿⣦⣀⣀⣴⣿⣶⣄⡀   19.5 KiB/s   19.6 KiB/s   2       │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  5m  ⣤⣤⣤⣤⣤⣤⣤⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣠⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤◆ REC
      −02:59                                                 CPU / GPU · │ events · click to scrub

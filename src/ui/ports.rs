@@ -65,46 +65,54 @@ fn contents(b: &mut Buffer, r: Rect, a: &App) {
         line(b, r, 4, "Unknown does not mean empty.", t.muted);
         return;
     };
-    let double = r.height as usize >= ports.len() * 2 + 6;
-    let start = if double { 2 } else { 1 };
-    for (i, port) in ports.iter().enumerate() {
-        let y = start + i as u16 * if double { 2 } else { 1 };
-        if y >= r.height.saturating_sub(1) {
-            break;
-        }
-        let (dot, color, status) = indicator(&s, port.kind, t);
-        let detail = if port.devices.is_empty() {
-            port.detail.clone()
-        } else {
-            port.devices.join(" · ")
+    let grouped = r.height >= 14 && s.machine.model == "Mac16,8";
+    let mut y = if grouped { 2 } else { 1 };
+    for right in [false, true] {
+        let on_side = |port: &&Port| {
+            matches!(
+                port.kind,
+                PortKind::Hdmi | PortKind::UsbC(3) | PortKind::SdCard
+            ) == right
         };
-        line(b, r, y, format!("{dot}  {}", port.kind.label()), color);
-        text(b, r, r.width.saturating_sub(9), y, status, color);
-        if double {
+        if grouped {
+            line(b, r, y, if right { "RIGHT" } else { "LEFT" }, t.accent);
+            text(b, r, 14, y, "ATTACHMENT", t.muted);
+            text(b, r, r.width - 10, y, "STATE", t.muted);
+            y += 1;
+        }
+        for port in ports.iter().filter(on_side) {
+            if y >= r.height.saturating_sub(1) {
+                break;
+            }
+            let (dot, color, status) = indicator(&s, port.kind, t);
+            let detail = if status == "EMPTY" {
+                String::new()
+            } else if port.devices.is_empty() {
+                port.detail.clone()
+            } else {
+                port.devices.join(" · ")
+            };
+            line(b, r, y, format!("{dot}  {}", port.kind.label()), color);
             text(
                 b,
                 r,
-                3,
-                y + 1,
-                truncate(&detail, r.width.saturating_sub(3) as usize),
-                t.muted,
-            );
-        } else if r.width >= 58 {
-            text(
-                b,
-                r,
-                15,
+                14,
                 y,
                 truncate(&detail, r.width.saturating_sub(26) as usize),
-                t.muted,
+                if status == "CONNECTED" {
+                    t.text
+                } else {
+                    t.muted
+                },
             );
+            text(b, r, r.width - 10, y, status, color);
+            y += 1;
+        }
+        if grouped {
+            y += 1;
         }
     }
-    let end = start + ports.len() as u16 * if double { 2 } else { 1 };
-    if r.height >= end + 5 {
-        line(b, r, end + 1, "● attached  ○ empty  ? unknown", t.muted);
-    }
-    if r.height >= end + 4 {
+    if y + 2 < r.height {
         let input = crate::metrics::ports::power_input(&s);
         let label = input
             .value()

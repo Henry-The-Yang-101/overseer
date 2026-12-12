@@ -429,11 +429,7 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
     let t = a.theme.clone();
     let sample = a.sample();
     let verified = sample.machine.model == "Mac16,8";
-    let sidebar = if size == SizeClass::Wide && a.selection.is_some() {
-        36
-    } else {
-        0
-    };
+    let sidebar = if size == SizeClass::Wide { 36 } else { 0 };
     let content = Rect::new(
         r.x,
         r.y,
@@ -472,7 +468,13 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
             .saturating_sub(u16::from(disclaimer.is_some())),
     );
     dotted_background(b, available, &t, a.cfg.ui.glyphs == "ascii");
-    let chassis = fit_chassis(available, 312.6 / 221.2, a.cell_aspect);
+    // Keep room for the stereo envelopes even when the inspector is open.
+    let board = if sidebar > 0 {
+        inner(available, 7, 0)
+    } else {
+        available
+    };
+    let chassis = fit_chassis(board, 312.6 / 221.2, a.cell_aspect);
     if chassis.width < 64 || chassis.height < 22 {
         navigator(b, available, a);
     } else if !verified {
@@ -489,11 +491,15 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
             t.muted,
         );
     }
-    if sidebar > 0
-        && let Some(part) = a.selection
-    {
+    if sidebar > 0 {
         let rail = Rect::new(content.right() + 1, r.y, sidebar, r.height);
-        selected(b, rail, a, part);
+        if let Some(part) = a.selection {
+            selected(b, rail, a, part);
+        } else {
+            let lower = (rail.height / 3).max(11);
+            overview(b, row(rail, 0, rail.height - lower), a);
+            attachments(b, row(rail, rail.height - lower, lower), a);
+        }
     }
 }
 fn dotted_background(b: &mut Buffer, r: Rect, t: &Theme, ascii: bool) {
@@ -562,7 +568,15 @@ fn physical(b: &mut Buffer, c: Rect, available: Rect, a: &mut App) {
         .copied()
         .unwrap_or(30.)
         .max(s.gpu_temp.value().copied().unwrap_or(30.));
+    let heat =
+        if a.anim.heat.pos > 0. && a.motion == crate::motion::Motion::Full && a.cursor.is_none() {
+            a.anim.heat.pos
+        } else {
+            heat
+        };
     let heat_color = t.heat(heat);
+    let cooling = matches!(a.selection, Some(Part::Thermal | Part::Fan0 | Part::Soc));
+    let fin_color = blend(heat_color, t.panel, if cooling { 0.05 } else { 0.30 });
     let chip = layout.part(Part::Soc);
     let center = c.x + c.width / 2;
     let bridge_y = chip.y.saturating_sub(1);
@@ -573,17 +587,30 @@ fn physical(b: &mut Buffer, c: Rect, available: Rect, a: &mut App) {
         let exhaust = super::fan::exhaust(fan, alignment(fan, c) == Alignment::Right);
         let fin = Rect::new(exhaust.x, fin_top, exhaust.width, fin_h);
         for y in 0..fin.height {
-            line(b, fin, y, "║".repeat(fin.width as usize), heat_color);
+            line(
+                b,
+                fin,
+                y,
+                "║".repeat(fin.width as usize),
+                blend(fin_color, t.panel, y as f32 / fin.height as f32 * 0.20),
+            );
         }
         // Fins terminate directly at the fan frame, with a solid neck into the heat pipe.
         for x in fx.saturating_sub(1)..=fx + 1 {
             for y in fin_top..=bridge_y {
-                text(b, c, x - c.x, y - c.y, "┃", heat_color);
+                text(b, c, x - c.x, y - c.y, "┃", fin_color);
             }
         }
         for x in fx.min(center)..=fx.max(center) {
             for y in bridge_y.saturating_sub(1)..=bridge_y {
-                text(b, c, x - c.x, y - c.y, "═", heat_color);
+                let distance = x.abs_diff(center) as f32 / fx.abs_diff(center).max(1) as f32;
+                let pipe = blend(heat_color, fin_color, distance);
+                let pipe = if y == bridge_y {
+                    blend(pipe, t.panel, 0.26)
+                } else {
+                    blend(pipe, t.bright, if cooling { 0.32 } else { 0.09 })
+                };
+                text(b, c, x - c.x, y - c.y, "═", pipe);
             }
         }
     }
@@ -603,15 +630,12 @@ fn physical(b: &mut Buffer, c: Rect, available: Rect, a: &mut App) {
         let p = spec.part;
         let selected = a.selection.map(Part::selection_group) == Some(p.selection_group());
         let activity = crate::app::metric(p, &s);
-        let color = if p == Part::Disk {
-            t.disk
-        } else if selected {
-            t.accent
-        } else if a.cfg.teardown.highlight_active && activity > 0.02 {
-            widgets::tint(p, &t)
-        } else {
-            t.wire
-        };
+        let color =
+            if p == Part::Disk || selected || a.cfg.teardown.highlight_active && activity > 0.02 {
+                widgets::tint(p, &t)
+            } else {
+                t.wire
+            };
         let label = if a.cfg.teardown.labels {
             spec.label
         } else {
@@ -884,7 +908,7 @@ fn physical(b: &mut Buffer, c: Rect, available: Rect, a: &mut App) {
             let inside = outline(
                 b,
                 r,
-                &format!("{} / {}", i + 1, p.name().to_uppercase()),
+                &format!("{} / {}", i + 1, short_name(p)),
                 Provenance::Photo,
                 if selected {
                     t.accent
@@ -894,7 +918,7 @@ fn physical(b: &mut Buffer, c: Rect, available: Rect, a: &mut App) {
                 &t,
                 alignment(r, c),
             );
-            side_text(b, inside, c, 0, widgets::readout(p, &s, a), t.text);
+            side_text(b, inside, c, 0, reading(p, a), t.text);
             let hist = a.history_values(p);
             let max = hist.iter().copied().fold(1., f32::max);
             if inside.height >= 3 {
@@ -915,13 +939,10 @@ fn physical(b: &mut Buffer, c: Rect, available: Rect, a: &mut App) {
                     c,
                     inside.height - 1,
                     match p {
-                        Part::Cpu => format!("{} tiers · {} cores", s.tiers.len(), s.core_count()),
-                        Part::Memory => format!(
-                            "PRESSURE {}",
-                            s.pressure.value().map_or("N/A", String::as_str)
-                        ),
+                        Part::Cpu => format!("{} cores", s.core_count()),
+                        Part::Memory => s.pressure.value().cloned().unwrap_or_else(|| "N/A".into()),
                         Part::Power => format!("SYS {}", watts(&s.system_power)),
-                        _ => "60s history".into(),
+                        _ => "60s".into(),
                     },
                     t.muted,
                 );
@@ -1110,7 +1131,15 @@ fn battery_fill(b: &mut Buffer, r: Rect, charge: f32, index: usize, a: &App) {
                 }
                 continue;
             }
-            let color = blend(t.battery, t.panel, 0.50);
+            let color = blend(
+                t.battery,
+                t.panel,
+                if a.selection == Some(Part::Battery) {
+                    0.28
+                } else {
+                    0.50
+                },
+            );
             if eighths < 8 || x == 0 {
                 let glyph = if ascii {
                     '#'
@@ -1228,48 +1257,305 @@ fn generic(b: &mut Buffer, r: Rect, a: &mut App) {
         t.muted,
     );
 }
+fn short_name(p: Part) -> &'static str {
+    match p {
+        Part::Cpu => "CPU",
+        Part::Gpu => "GPU",
+        Part::Soc => "SoC",
+        Part::Ane => "ANE",
+        Part::Memory => "RAM",
+        Part::Disk => "SSD",
+        Part::Thermal => "TEMP",
+        Part::Network => "NET",
+        Part::Power => "POWER",
+        Part::Battery => "PACK",
+        Part::Fan0 | Part::Fan1 => "FANS",
+        _ => p.name(),
+    }
+}
+fn reading(p: Part, a: &App) -> String {
+    let s = a.sample();
+    match p {
+        Part::Memory => bytes(s.memory_used, &a.cfg.units),
+        Part::Thermal => temp(&s.cpu_temp, &a.cfg.units),
+        Part::Disk | Part::Network => {
+            let net = p == Part::Network;
+            let flow = if net { &s.network } else { &s.disk };
+            avail(flow, |io| compact_rate(io.read + io.write, a, net))
+        }
+        Part::Fan0 | Part::Fan1 => avail(&s.fans, |fans| {
+            fans.iter()
+                .take(2)
+                .map(|f| f.rpm.to_string())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        }),
+        Part::SpeakerLeft => "L".into(),
+        Part::SpeakerRight => "R".into(),
+        Part::Battery => avail(&s.battery, |bat| format!("{:.0}%", bat.percent)),
+        Part::Soc => watts(&s.total_power()),
+        _ => widgets::readout(p, &s, a),
+    }
+}
+fn miniature(b: &mut Buffer, r: Rect, a: &mut App) {
+    let s = a.sample();
+    let t = &a.theme;
+    let ascii = a.cfg.ui.glyphs == "ascii";
+    let fan_width = (r.width - 15) / 2;
+    let chip = Rect::new(r.x + fan_width + 1, r.y + 1, 13, 7);
+    let body = frame(b, chip, "SoC", "", a.selection == Some(Part::Soc), t);
+    for (i, p) in [Part::Cpu, Part::Gpu, Part::Thermal]
+        .into_iter()
+        .enumerate()
+    {
+        let v = reading(p, a);
+        line(b, body, i as u16 + 1, short_name(p), widgets::tint(p, t));
+        text(
+            b,
+            body,
+            body.width.saturating_sub(v.width() as u16),
+            i as u16 + 1,
+            v,
+            t.bright,
+        );
+    }
+    a.hitmap.add(chip, 3, Hit::Part(Part::Soc));
+    for i in 0..2 {
+        let x = if i == 0 { r.x } else { r.right() - fan_width };
+        let area = Rect::new(x, r.y + 1, fan_width, 7);
+        text(
+            b,
+            r,
+            x - r.x + (fan_width - 11) / 2,
+            0,
+            format!("FAN {i} / RPM"),
+            if a.selection == Some(Part::Fan0) {
+                t.bright
+            } else {
+                t.muted
+            },
+        );
+        if let Some(fan) = s.fans.value().and_then(|f| f.get(i)) {
+            let phase = if a.motion == crate::motion::Motion::Off {
+                0.
+            } else {
+                a.anim.phases.get(&fan.name).copied().unwrap_or_default()
+            };
+            super::fan::impeller(b, area, phase, fan, t, i == 1, ascii);
+        } else {
+            line(b, area, 3, s.fans.label(), t.muted);
+        }
+        a.hitmap.add(area, 3, Hit::Part(Part::Fan0));
+    }
+    let charge = s.battery.value().map(|v| v.percent / 100.);
+    for i in 0..6 {
+        let x = r.width * i / 6;
+        let section = Rect::new(r.x + x, r.y + 9, r.width * (i + 1) / 6 - x, r.height - 11);
+        let part = if a.cells {
+            Part::Cell(i as u8)
+        } else {
+            Part::Battery
+        };
+        let resolved = a.resolve(part);
+        let label = if a.cells { short_name(resolved) } else { "" };
+        let inside = outline(
+            b,
+            section,
+            label,
+            Provenance::Photo,
+            if a.selection == Some(part) {
+                t.bright
+            } else {
+                t.wire
+            },
+            t,
+            Alignment::Center,
+        );
+        if a.cells {
+            let values = a.history_values(resolved);
+            spark(
+                b,
+                inside,
+                &values,
+                values.iter().copied().fold(1., f32::max),
+                widgets::tint(resolved, t),
+                t,
+                ascii,
+            );
+        } else if let Some(v) = charge {
+            battery_fill(b, inside, (v * 6. - i as f32).clamp(0., 1.), i as usize, a);
+        }
+        a.hitmap.add(section, 3, Hit::Part(part));
+    }
+    let label = if a.cells {
+        "TELEMETRY   /   60s".into()
+    } else {
+        format!("PACK   {}", widgets::readout(Part::Battery, &s, a))
+    };
+    text(
+        b,
+        r,
+        r.width.saturating_sub(label.width() as u16) / 2,
+        r.height - 1,
+        label,
+        t.battery,
+    );
+}
 fn navigator(b: &mut Buffer, r: Rect, a: &mut App) {
     let t = a.theme.clone();
-    let s = a.sample();
-    let left = if a.selection.is_some() {
-        r.width * 45 / 100
+    clear_panel(b, r, t.panel);
+    let list = if a.sample().machine.model == "Mac16,8" && r.width >= 72 && r.height >= 15 {
+        let width = (r.width - 29).min(52);
+        miniature(b, Rect::new(r.x, r.y, width, r.height), a);
+        Rect::new(r.x + width + 2, r.y, r.width - width - 2, r.height)
     } else {
-        r.width
+        r
     };
     let order = a.part_order();
-    let rows = r.height.saturating_sub(2) as usize;
-    line(b, r, 0, "COMPONENT NAVIGATOR", t.accent);
-    for (i, p) in order.iter().take(rows).enumerate() {
-        let selected = a.selection == Some(*p);
-        let rr = Rect::new(r.x, r.y + 2 + i as u16, left, 1);
+    let top = if list.height >= 12 { 2 } else { 0 };
+    if top > 0 {
+        line(b, list, 0, "COMPONENTS", t.accent);
+    }
+    let rows = (list.height - top) as usize;
+    let start = order
+        .iter()
+        .position(|p| Some(*p) == a.selection)
+        .unwrap_or_default()
+        .saturating_sub(rows.saturating_sub(1));
+    for (i, &p) in order.iter().skip(start).take(rows).enumerate() {
+        let rr = row(list, top + i as u16, 1);
+        let selected = a.selection == Some(p);
+        let metric = a.resolve(p);
+        let label = if let Part::Cell(n) = p {
+            format!("{} / {}", n + 1, short_name(metric))
+        } else {
+            p.selection_name().into()
+        };
+        if selected {
+            b.set_style(rr, Style::new().bg(t.substrate));
+        }
+        let value = reading(metric, a);
+        let start = rr.width.saturating_sub(value.width() as u16);
         line(
             b,
             rr,
             0,
-            format!(
-                "{} {}",
-                if selected { "›" } else { " " },
-                p.selection_name()
+            truncate(
+                &format!("{} {label}", if selected { "›" } else { " " }),
+                start.saturating_sub(1) as usize,
             ),
-            if selected { t.accent } else { t.muted },
+            if selected { t.bright } else { t.muted },
         );
-        a.parts.push((*p, rr));
-        a.hitmap.add(rr, 2, Hit::Part(*p));
+        text(b, rr, start, 0, value, widgets::tint(metric, &t));
+        a.parts.push((p, rr));
+        a.hitmap.add(rr, 2, Hit::Part(p));
     }
-    let Some(part) = a.selection else { return };
-    let p = a.resolve(part);
-    let right = Rect::new(
-        r.x + left + 1,
-        r.y + 1,
-        r.width - left - 1,
-        r.height.saturating_sub(1),
-    );
-    let inside = frame(b, right, &p.selection_name().to_uppercase(), "", true, &t);
-    line(b, inside, 0, widgets::readout(p, &s, a), t.text);
-    if inside.height > 3 {
-        let inner = Rect::new(inside.x, inside.y + 2, inside.width, inside.height - 2);
-        widgets::content(b, inner, p, &s, a);
+    if list.height >= 15 {
+        for (i, p) in [Part::Cpu, Part::Gpu].into_iter().enumerate() {
+            let y = list.height - 2 + i as u16;
+            let color = widgets::tint(p, &t);
+            line(b, list, y, short_name(p), color);
+            if crate::app::metric_available(p, &a.sample()) {
+                meter(
+                    b,
+                    Rect::new(list.x + 5, list.y + y, list.width - 13, 1),
+                    crate::app::metric(p, &a.sample()),
+                    color,
+                    &t,
+                    a.cfg.ui.glyphs == "ascii",
+                );
+            }
+            text(b, list, list.width - 7, y, reading(p, a), t.text);
+        }
     }
+}
+fn overview(b: &mut Buffer, r: Rect, a: &mut App) {
+    let t = &a.theme;
+    let inner = frame(b, r, "SYSTEM LOAD", "60s", false, t);
+    let height = inner.height / 3;
+    for (i, p) in [Part::Cpu, Part::Gpu, Part::Memory].into_iter().enumerate() {
+        let area = row(inner, 1 + i as u16 * height, height - 1);
+        let value = reading(p, a);
+        let tint = widgets::tint(p, t);
+        line(b, area, 0, short_name(p), tint);
+        text(
+            b,
+            area,
+            area.width.saturating_sub(value.width() as u16),
+            0,
+            value,
+            t.text,
+        );
+        spark(
+            b,
+            row(area, 1, height - 2),
+            &a.history_values(p),
+            1.,
+            tint,
+            t,
+            a.cfg.ui.glyphs == "ascii",
+        );
+        a.hitmap.add(
+            area,
+            3,
+            Hit::Part(if p == Part::Memory { p } else { Part::Soc }),
+        );
+    }
+}
+fn attachments(b: &mut Buffer, r: Rect, a: &mut App) {
+    let t = &a.theme;
+    let s = a.sample();
+    let rr = frame(b, r, "CONNECTIONS", "p ports", false, t);
+    let mut y = 1;
+    if let Some(ports) = s.ports.value() {
+        for port in ports
+            .iter()
+            .filter(|p| ports::indicator(&s, p.kind, t).2 == "CONNECTED")
+        {
+            line(b, rr, y, format!("●  {}", port.kind.label()), t.ok);
+            y += 1;
+            for device in &port.devices {
+                text(
+                    b,
+                    rr,
+                    3,
+                    y,
+                    truncate(device, rr.width.saturating_sub(3) as usize),
+                    t.text,
+                );
+                y += 1;
+            }
+            y += 1;
+        }
+    }
+    if y == 1 {
+        line(
+            b,
+            rr,
+            1,
+            ports::summary(&s)
+                .trim_start_matches("PORTS · ")
+                .trim_end_matches("   [p]"),
+            t.muted,
+        );
+    }
+    if y < rr.height && s.battery.value().is_some_and(|b| b.ac) {
+        let source = crate::metrics::ports::power_input(&s);
+        if let Some(kind) = source.value() {
+            let watts = ports::find(&s, *kind)
+                .and_then(|p| p.charger_watts)
+                .or_else(|| {
+                    (!s.extra.stale(s.at))
+                        .then(|| s.extra.adapter.value()?.watts)
+                        .flatten()
+                });
+            line(b, rr, y, format!("┄  ≈ {} → BMS", kind.label()), t.battery);
+            if let Some(w) = watts {
+                text(b, rr, 3, y + 1, format!("{w:.0}W Charger"), t.text);
+            }
+        }
+    }
+    a.hitmap.add(r, 3, Hit::Ports);
 }
 fn selected(b: &mut Buffer, r: Rect, a: &mut App, part: Part) {
     let t = &a.theme;
@@ -1282,7 +1568,11 @@ fn selected(b: &mut Buffer, r: Rect, a: &mut App, part: Part) {
         p.selection_name()
     }
     .to_uppercase();
-    let inner = frame(b, card, &title, "Enter / z", true, t);
+    let accent = Theme {
+        accent: widgets::tint(p, t),
+        ..t.clone()
+    };
+    let inner = frame(b, card, &title, "Enter / z", true, &accent);
     let body = row(inner, 1, inner.height.saturating_sub(1));
     if p.selection_group() == Part::Fan0 {
         super::fan::summary(b, body, &s, a);
@@ -1346,7 +1636,10 @@ fn selected(b: &mut Buffer, r: Rect, a: &mut App, part: Part) {
             "GPU",
             "",
             true,
-            t,
+            &Theme {
+                accent: t.gpu,
+                ..t.clone()
+            },
         );
         line(
             b,
@@ -1375,6 +1668,8 @@ fn selected(b: &mut Buffer, r: Rect, a: &mut App, part: Part) {
                 t.muted,
             );
         }
+    } else if !matches!(p, Part::SpeakerLeft | Part::SpeakerRight) {
+        overview(b, row(r, card.height, r.height - card.height), a);
     }
 }
 fn reticle(b: &mut Buffer, r: Rect, c: ratatui::style::Color) {
@@ -1574,7 +1869,27 @@ fn wiring(b: &mut Buffer, c: Rect, a: &App, mirror: bool, layout: &Layout) {
     };
     let moving = a.motion == crate::motion::Motion::Full;
     let wire = blend(t.wire, t.panel, 0.25);
-    let signal = blend(t.accent, t.panel, 0.68);
+    let selected = a.selection.map(|p| a.resolve(p));
+    let focused = |part| {
+        selected == Some(part) || matches!(selected, Some(Part::Soc | Part::Cpu | Part::Gpu))
+    };
+    let lead = |part| {
+        if focused(part) {
+            blend(widgets::tint(part, t), t.panel, 0.24)
+        } else if selected.is_some() {
+            blend(wire, t.panel, 0.34)
+        } else {
+            wire
+        }
+    };
+    let signal = |part| {
+        blend(
+            widgets::tint(part, t),
+            t.bright,
+            if focused(part) { 0.54 } else { 0.08 },
+        )
+    };
+    let io_phase = |key: &str| a.anim.phases.get(key).copied().unwrap_or(phase);
     let center = c.x + c.width / 2;
     let soc = layout.part(Part::Soc);
     let network = layout.part(Part::Network);
@@ -1582,8 +1897,9 @@ fn wiring(b: &mut Buffer, c: Rect, a: &App, mirror: bool, layout: &Layout) {
         b,
         c,
         &[(center, network.bottom() - 1), (center, soc.y)],
-        wire,
-        moving.then_some((phase, signal)),
+        lead(Part::Network),
+        (moving && s.network.value().is_some_and(|io| io.read + io.write > 0.))
+            .then_some((io_phase("network"), signal(Part::Network))),
     );
     for r in [layout.components[4], layout.components[5]] {
         let right = r.x > center;
@@ -1600,13 +1916,14 @@ fn wiring(b: &mut Buffer, c: Rect, a: &App, mirror: bool, layout: &Layout) {
                 b,
                 c,
                 &[(from, y), (to, y)],
-                wire,
+                lead(Part::Memory),
                 // Four passes per ambient cycle: faster dots and shorter gaps.
-                moving.then_some((phase * 4. + i as f32 * 0.17, signal)),
+                moving.then_some((phase * 4. + i as f32 * 0.17, signal(Part::Memory))),
             );
         }
     }
-    for r in [layout.part(Part::Disk), layout.part(Part::Power)] {
+    for part in [Part::Disk, Part::Power] {
+        let r = layout.part(part);
         let right = r.x > center;
         let port = if right {
             soc.x + soc.width * 3 / 4
@@ -1615,16 +1932,41 @@ fn wiring(b: &mut Buffer, c: Rect, a: &App, mirror: bool, layout: &Layout) {
         };
         let edge = if right { r.x } else { r.right() - 1 };
         let y = r.y + r.height / 2;
+        let mut route = [(port, soc.bottom() - 1), (port, y), (edge, y)];
+        let pulse = if part == Part::Disk {
+            s.disk
+                .value()
+                .filter(|io| io.read + io.write > 0.)
+                .map(|io| {
+                    if io.read > io.write {
+                        route.reverse();
+                    }
+                    io_phase("disk")
+                })
+        } else {
+            route.reverse();
+            Some((phase * 3.).fract())
+        };
         trace(
             b,
             c,
-            &[(port, soc.bottom() - 1), (port, y), (edge, y)],
-            wire,
-            moving.then_some((phase, signal)),
+            &route,
+            lead(part),
+            pulse.filter(|_| moving).map(|v| (v, signal(part))),
         );
     }
     for i in 0..CELLS.len() {
-        trace(b, c, &layout.cell_path(i, c), wire, None);
+        trace(
+            b,
+            c,
+            &layout.cell_path(i, c),
+            if selected == Some(Part::Battery) {
+                lead(Part::Battery)
+            } else {
+                wire
+            },
+            None,
+        );
     }
     let power_input = crate::metrics::ports::power_input(&s);
     let bms = (center, layout.part(Part::Battery).y);
@@ -1670,7 +2012,7 @@ fn wiring(b: &mut Buffer, c: Rect, a: &App, mirror: bool, layout: &Layout) {
                 c,
                 &path,
                 blend(wire, t.panel, 0.15),
-                (moving && connected).then_some((phase + i as f32 * 0.17, signal)),
+                (moving && connected).then_some((phase + i as f32 * 0.17, signal(Part::Soc))),
             );
         }
     }
@@ -1678,22 +2020,32 @@ fn wiring(b: &mut Buffer, c: Rect, a: &App, mirror: bool, layout: &Layout) {
     let flow = cell_flow(battery);
     if let Some(battery) = battery {
         let chip = (center, soc.bottom() - 1);
-        let color = blend(t.battery, t.panel, 0.50);
+        let color = blend(
+            t.battery,
+            t.panel,
+            if focused(Part::Battery) || selected == Some(Part::Power) {
+                0.12
+            } else {
+                0.50
+            },
+        );
         let pulse = moving.then_some((phase, t.battery));
         let supplying_power = !battery.ac || flow.is_some_and(|f| !f.charging);
 
         if let Some((upper, lower)) = adapter_paths {
             if supplying_power {
-                trace(b, c, &upper, color, None);
+                let route = trace(b, c, &upper, color, None);
+                inferred(b, &route);
             } else {
                 let lower = trace(b, c, &lower, color, None);
                 let upper = trace(b, c, &upper, color, None);
+                inferred(b, &upper);
+                inferred(b, &lower);
                 if let Some((phase, color)) = pulse {
                     // Use the same distance on both routes so the dots overlap until the fork.
                     let step = (phase.fract() * upper.len().max(lower.len()) as f32) as usize;
                     for route in [&upper, &lower] {
-                        let (x, y) = route[step.min(route.len() - 1)];
-                        text(b, c, x - c.x, y - c.y, "·", color);
+                        pulse_trail(b, route, step.min(route.len() - 1), color, t.panel);
                     }
                 }
             }
@@ -1724,6 +2076,35 @@ fn wiring(b: &mut Buffer, c: Rect, a: &App, mirror: bool, layout: &Layout) {
             blend(t.battery, t.panel, 0.30),
             moving.then_some((phase, t.battery)),
         );
+    }
+}
+// The adapter is inferred from the reported attachments. Dashes preserve junctions.
+fn inferred(b: &mut Buffer, route: &[(u16, u16)]) {
+    for &pos in route {
+        let cell = &mut b[pos];
+        match cell.symbol() {
+            "│" => {
+                cell.set_symbol("┊");
+            }
+            "─" => {
+                cell.set_symbol("┄");
+            }
+            _ => {}
+        }
+    }
+}
+fn pulse_trail(b: &mut Buffer, route: &[(u16, u16)], head: usize, color: Color, base: Color) {
+    let length = route.len().clamp(2, 7);
+    for (i, &pos) in route[..=head].iter().rev().take(length).enumerate() {
+        let cell = &mut b[pos];
+        let level = 1. - i as f32 / length as f32;
+        cell.set_bg(blend(base, color, 0.26 * level * level));
+        if i == 0 {
+            if matches!(cell.symbol(), "─" | "│" | "┄" | "┊") {
+                cell.set_symbol("·");
+            }
+            cell.set_fg(color);
+        }
     }
 }
 fn trace(
@@ -1801,7 +2182,7 @@ fn trace(
         && !cells.is_empty()
     {
         let i = (phase.fract() * cells.len() as f32) as usize % cells.len();
-        text(b, c, cells[i].0 - c.x, cells[i].1 - c.y, "·", color);
+        pulse_trail(b, &cells, i, color, b[cells[i]].bg);
     }
     cells
 }

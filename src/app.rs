@@ -928,7 +928,14 @@ impl App {
         }
         self.audio
             .update(self.cfg.teardown.audio_enabled && self.demo.is_none());
-        if self.screen == Screen::ControlCenter
+        if self.screen == Screen::Teardown
+            && self.cursor.is_none()
+            && self.motion == Motion::Full
+            && self.cfg.teardown.audio_enabled
+        {
+            self.meter.dt = dt.as_secs_f32().min(0.25);
+            self.meter.trail.clear();
+        } else if self.screen == Screen::ControlCenter
             && self.motion == Motion::Full
             && self.cfg.teardown.audio_enabled
             && matches!(
@@ -969,7 +976,7 @@ impl App {
 
         if self.boot && !self.history.is_empty() && self.started.elapsed().as_secs_f32() > 1.6 {
             self.boot = false;
-            self.transition = true;
+            self.transition = self.screen != Screen::Teardown;
         }
         if self.playing
             && let Some(c) = self.cursor
@@ -1278,7 +1285,10 @@ impl App {
                 self.quit = true;
             }
             Action::Back => self.back(),
-            Action::Help => self.layers.push(Layer::Help),
+            Action::Help => {
+                self.detail_scroll = 0;
+                self.layers.push(Layer::Help);
+            }
             Action::Ports => self.layers.push(Layer::Ports),
             Action::Caffeinate => {
                 self.caffeinate.expire();
@@ -1891,8 +1901,25 @@ impl App {
                     return;
                 }
                 Layer::Help => {
-                    if matches!(k.code, KeyCode::Esc | KeyCode::Char('?') | KeyCode::Enter) {
-                        self.layers.pop();
+                    match k.code {
+                        KeyCode::Esc | KeyCode::Char('?') | KeyCode::Enter => {
+                            self.layers.pop();
+                        }
+                        KeyCode::Up | KeyCode::Char('k') => {
+                            self.detail_scroll = self.detail_scroll.saturating_sub(1)
+                        }
+                        KeyCode::Down | KeyCode::Char('j') => {
+                            self.detail_scroll = self.detail_scroll.saturating_add(1)
+                        }
+                        KeyCode::PageUp => {
+                            self.detail_scroll = self.detail_scroll.saturating_sub(10)
+                        }
+                        KeyCode::PageDown => {
+                            self.detail_scroll = self.detail_scroll.saturating_add(10)
+                        }
+                        KeyCode::Home => self.detail_scroll = 0,
+                        KeyCode::End => self.detail_scroll = usize::MAX,
+                        _ => {}
                     }
                     return;
                 }
@@ -1990,6 +2017,11 @@ impl App {
         if self.screen == Screen::ControlCenter {
             use crate::control::{ControlAction as C, Tab as T};
             match (self.control.tab, k.code) {
+                (T::Bluetooth, KeyCode::Char('d')) => {
+                    self.control.device_details =
+                        Some(!self.control.device_details.unwrap_or(true));
+                    return;
+                }
                 (T::Bluetooth, KeyCode::Char('b')) => {
                     self.control.portrait.finish = self.control.portrait.finish.next();
                     return;
@@ -2063,6 +2095,21 @@ impl App {
         }
     }
     pub fn on_mouse(&mut self, m: MouseEvent) {
+        if self.boot {
+            return;
+        }
+        if matches!(self.layers.last(), Some(Layer::Help)) {
+            match m.kind {
+                MouseEventKind::ScrollUp => {
+                    self.detail_scroll = self.detail_scroll.saturating_sub(3)
+                }
+                MouseEventKind::ScrollDown => {
+                    self.detail_scroll = self.detail_scroll.saturating_add(3)
+                }
+                _ => {}
+            }
+            return;
+        }
         let p = Position::new(m.column, m.row);
         let hit = self.hitmap.at(p).cloned();
         if let Some(Layer::Caffeinate {

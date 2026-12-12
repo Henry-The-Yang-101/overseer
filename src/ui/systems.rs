@@ -31,6 +31,9 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
         let minimum = if size == SizeClass::Compact { 10 } else { 19 };
         visual_h = visual_h.max(minimum.min(body.height.saturating_sub(6)));
     }
+    if a.page == Page::Energy && size == SizeClass::Regular && !a.expanded {
+        visual_h = visual_h.max(20.min(body.height.saturating_sub(7)));
+    }
     let visual = Rect::new(body.x, body.y, body.width, visual_h);
     let side_width = if size == SizeClass::Wide { 35 } else { 0 };
     let main = Rect::new(
@@ -80,9 +83,10 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
         (inner, fabric)
     } else {
         let mut inner = frame(b, main, &title, subtitle, false, &t);
-        if size == SizeClass::Regular && inner.height > 7 {
-            let stats = Rect::new(inner.x, inner.bottom() - 2, inner.width, 2);
-            inner.height -= 2;
+        if size == SizeClass::Regular && inner.height > 7 && a.page != Page::Cpu {
+            let lines = if a.page == Page::Disk { 1 } else { 2 };
+            let stats = Rect::new(inner.x, inner.bottom() - lines, inner.width, lines);
+            inner.height -= lines;
             inline_stats(b, stats, a, &s);
         }
         match a.page {
@@ -206,12 +210,25 @@ fn strip(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
             let active = *p == a.page;
             let warning = (*p == Page::Memory && s.pressure.value().is_some_and(|v| v != "NORMAL"))
                 || (*p == Page::Energy && s.thermal.value().is_some_and(|v| v != "NOMINAL"));
-            let label = format!(
-                " {} {}{} ",
-                p.label().to_uppercase(),
-                headline(*p, &s, a),
-                if warning { " !" } else { "" }
-            );
+            let name = p.label().to_uppercase();
+            let value = headline(*p, &s, a);
+            let suffix = if warning { " !" } else { "" };
+            let mut label = format!(" {name} {}{suffix}", value.trim());
+            if label.chars().count() > slot as usize {
+                label = format!(" {name} {}{suffix}", value.replace(' ', ""));
+            }
+            if label.chars().count() > slot as usize {
+                label = format!(
+                    " {} {}{suffix}",
+                    match p {
+                        Page::Disk => "SSD",
+                        Page::Network => "NET",
+                        Page::Memory => "RAM",
+                        _ => &name,
+                    },
+                    value.replace(' ', "")
+                );
+            }
             b.set_style(
                 rr,
                 Style::new().bg(if active {
@@ -281,11 +298,15 @@ fn cpu(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
         r,
         y,
         format!(
-            "{split}   LOAD {:.2} / {:.2} / {:.2}   {}",
+            "{split}   LOAD {:.2} / {:.2} / {:.2}   {} tasks · {} threads visible",
             s.load[0],
             s.load[1],
             s.load[2],
-            temp(&s.cpu_temp, &a.cfg.units)
+            s.processes.len(),
+            s.processes
+                .iter()
+                .filter_map(|p| p.threads.value())
+                .sum::<u32>()
         ),
         a.theme.muted,
     );
@@ -386,7 +407,7 @@ fn energy(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
     let source = s.battery.value().map_or("AC / SOURCE N/A", |v| {
         if v.ac { "AC ADAPTER" } else { "BATTERY" }
     });
-    if r.height < 8 {
+    if r.height < 10 {
         line(
             b,
             r,
@@ -562,13 +583,13 @@ fn energy(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
             t.accent,
         );
     }
-    if r.height > 10 {
+    if r.height > 11 {
         line(
             b,
             r,
             10,
             format!(
-                "DRAM {} · GPU SRAM {} · shown separately; never added to Σ",
+                "DRAM {} · GPU SRAM {} · excluded from Σ",
                 watts(&s.power[3]),
                 watts(&s.power[4])
             ),
@@ -620,6 +641,21 @@ fn energy(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
             } else {
                 0.
             };
+            if height >= 4 && !history.is_empty() {
+                let bounds = if index == 0 {
+                    let display = |v: f32| {
+                        if a.cfg.units.temp == "f" {
+                            v * 1.8 + 32.
+                        } else {
+                            v
+                        }
+                    };
+                    format!("{:.0}–{:.0}°", display(min), display(max + 1.))
+                } else {
+                    format!("0–{:.0} W", max + 1.)
+                };
+                line(b, area, 2, bounds, t.muted);
+            }
             let values = history.iter().map(|v| v - min).collect::<Vec<_>>();
             spark(
                 b,
@@ -1411,18 +1447,7 @@ fn dual_ring(b: &mut Buffer, r: Rect, active: f32, scaled: f32, color: Color, a:
 
 fn inline_stats(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
     let (first, second) = match a.page {
-        Page::Cpu => (
-            format!(
-                "{} TASKS · {} threads visible · UP {}",
-                s.processes.len(),
-                s.processes
-                    .iter()
-                    .filter_map(|p| p.threads.value())
-                    .sum::<u32>(),
-                duration(s.uptime as f64)
-            ),
-            "Outer = active residency · inner = frequency-scaled utilization".into(),
-        ),
+        Page::Cpu => return,
         Page::Memory => (
             format!(
                 "PRESSURE {} · {}   SWAP {}",
@@ -1462,11 +1487,7 @@ fn inline_stats(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
                         bytes(v.total, &a.cfg.units)
                     )
                 }),
-            format!(
-                "{} · {} volumes · i operation sizes",
-                super::insights::disk(s),
-                s.volumes.len()
-            ),
+            String::new(),
         ),
         Page::Network => (
             format!(

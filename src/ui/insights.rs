@@ -57,7 +57,7 @@ pub fn power(s: &Sample) -> String {
         return "Power details: stale telemetry".into();
     }
     format!(
-        "ADAPTER {} · {} sleep assertions",
+        "ADAPTER {} · SLEEP ASSERTIONS {}",
         avail(&s.extra.adapter, |v| v
             .watts
             .map_or("watts N/A".into(), |w| format!("{w:.0} W rated"))),
@@ -325,8 +325,28 @@ fn details(a: &App, s: &Sample) -> Vec<String> {
             }
         }
         Page::Cpu | Page::Gpu => {
-            lines.push("History: time-weighted averages, peaks, and threshold durations.".into());
-            lines.push("Apps: expandable application totals, sorted by this resource.".into());
+            if a.page == Page::Cpu {
+                lines.push(format!(
+                    "{} cores   ·   {} active   ·   {}   ·   {}",
+                    s.core_count(),
+                    percent(s.cpu),
+                    watts(&s.power[0]),
+                    temp(&s.cpu_temp, &a.cfg.units)
+                ));
+                lines.push(String::new());
+                lines.push("TIER   CORES    ACTIVE    SCALED    FREQUENCY / MAX".into());
+                for tier in &s.tiers {
+                    lines.push(format!(
+                        "{:<5}  {:>5}    {:>6}    {:>6}    {} / {}",
+                        tier.label,
+                        tier.cores.len(),
+                        percent(tier.active),
+                        percent(tier.scaled),
+                        freq(tier.mhz),
+                        freq(tier.max_mhz)
+                    ));
+                }
+            }
             if a.page == Page::Gpu {
                 lines.push(format!(
                     "PROCESS GPU · {} · ~5s samples",
@@ -348,10 +368,6 @@ fn details(a: &App, s: &Sample) -> Vec<String> {
                         .into(),
                 );
             }
-            lines.push(
-                "Use ← / → to switch tabs. The snapshot stays pinned while this panel is open."
-                    .into(),
-            );
         }
     }
     lines
@@ -457,7 +473,7 @@ fn history(a: &App, s: &Sample) -> Vec<String> {
     }
     lines
 }
-fn wrapped(lines: Vec<String>, width: u16) -> Vec<String> {
+pub(super) fn wrapped(lines: Vec<String>, width: u16) -> Vec<String> {
     let mut result = vec![];
     for line in lines {
         let mut current = String::new();
@@ -486,9 +502,134 @@ pub fn modal(b: &mut Buffer, rect: Rect, a: &mut App) {
     else {
         return;
     };
-    let t = &a.theme;
+    let mut theme = a.theme.clone();
+    theme.accent = super::widgets::tint(a.page.part(), &theme);
+    let t = &theme;
+    let mut selected_line = None;
+    let lines = if tab == 2 {
+        let groups = app_groups(&sample, a.page);
+        index = index.min(groups.len().saturating_sub(1));
+        let width = rect.width.saturating_sub(4) as usize;
+        let wide = width >= 86;
+        let extra = match a.page {
+            Page::Gpu => "GPU",
+            Page::Network => "RX + TX",
+            _ => "READ + WRITE",
+        };
+        let name_width = (width.saturating_sub(if wide { 56 } else { 38 })).min(38);
+        let app_row = |name: String, count: String, cpu: String, rss: String, metric: String| {
+            let name = truncate(&name, name_width);
+            let gap = " ".repeat(
+                name_width.saturating_sub(unicode_width::UnicodeWidthStr::width(name.as_str())),
+            );
+            let mut row = format!("{name}{gap}  {count:>6}  {cpu:>8}  {rss:>11}");
+            if wide {
+                row.push_str(&format!("  {metric:>15}"));
+            }
+            row
+        };
+        let mut lines = vec![
+            "CPU totals use one core as 100%. RSS can count shared memory twice.".into(),
+            String::new(),
+            app_row(
+                "    APPLICATION".into(),
+                "TASKS".into(),
+                "CPU".into(),
+                "RSS".into(),
+                extra.into(),
+            ),
+        ];
+        for (i, g) in groups.iter().enumerate() {
+            if i == index {
+                selected_line = Some(lines.len());
+            }
+            let open = expanded.contains(&g.key);
+            let disk = rate(g.read + g.write, &a.cfg.units, false);
+            let net = if g.traffic_count > 0 {
+                rate(g.download + g.upload, &a.cfg.units, true)
+            } else {
+                "N/A".into()
+            };
+            let gpu = || {
+                let mut measured = g.processes.iter().filter_map(|p| p.gpu.value().copied());
+                measured.next().map_or("N/A".into(), |first| {
+                    format!("{:.1}%", first + measured.sum::<f32>())
+                })
+            };
+            lines.push(app_row(
+                format!(
+                    "{} {} {}",
+                    if i == index { "›" } else { " " },
+                    if open { "▾" } else { "▸" },
+                    g.name
+                ),
+                g.processes.len().to_string(),
+                format!("{:.1}%", g.cpu),
+                bytes(g.memory, &a.cfg.units),
+                match a.page {
+                    Page::Network => net,
+                    Page::Gpu => gpu(),
+                    _ => disk.clone(),
+                },
+            ));
+            if open {
+                lines.push(format!("    Disk {disk}   ·   GPU {}", gpu()));
+                lines.push(if g.traffic_count == 0 {
+                    "    Network N/A".into()
+                } else {
+                    format!(
+                        "    RX {}   TX {}   ·   {}/{} reporting",
+                        rate(g.download, &a.cfg.units, true),
+                        rate(g.upload, &a.cfg.units, true),
+                        g.traffic_count,
+                        g.processes.len()
+                    )
+                });
+                for p in &g.processes {
+                    lines.push(format!(
+                        "      {} ({}) · {:.1}% CPU · {} RSS",
+                        truncate(&p.name, name_width),
+                        p.pid,
+                        p.cpu,
+                        bytes(p.memory, &a.cfg.units)
+                    ));
+                    if a.page == Page::Gpu {
+                        lines.push(format!(
+                            "        GPU {}",
+                            avail(&p.gpu, |v| format!("{v:.1}%"))
+                        ));
+                    }
+                }
+                lines.push(String::new());
+            }
+        }
+        lines
+    } else {
+        wrapped(
+            if tab == 0 {
+                details(a, &sample)
+            } else {
+                history(a, &sample)
+            },
+            rect.width.saturating_sub(4),
+        )
+    };
+    let height = (lines.len() + 7).min(rect.height as usize) as u16;
+    let width = if tab == 0 && a.page == Page::Cpu || tab == 1 && !a.replay_enabled {
+        80
+    } else {
+        rect.width
+    };
+    let rect = super::overlays::centered(rect, width, height);
     Clear.render(rect, b);
-    let r = frame(b, rect, "SYSTEMS DETAILS", "Esc close", true, t);
+    let r = frame(
+        b,
+        rect,
+        &format!("SYSTEMS DETAILS / {}", a.page.label().to_uppercase()),
+        "Esc close",
+        true,
+        t,
+    );
     line(
         b,
         r,
@@ -511,89 +652,6 @@ pub fn modal(b: &mut Buffer, rect: Rect, a: &mut App) {
         t.muted,
     );
     let body = Rect::new(r.x, r.y + 3, r.width, r.height.saturating_sub(4));
-    let mut selected_line = None;
-    let lines = if tab == 2 {
-        let groups = app_groups(&sample, a.page);
-        index = index.min(groups.len().saturating_sub(1));
-        let mut lines = vec![
-            "CPU is summed core %. RSS can double-count shared memory.".into(),
-            "Network coverage counts measured processes; missing totals stay N/A.".into(),
-            "".into(),
-        ];
-        for (i, g) in groups.iter().enumerate() {
-            if i == index {
-                selected_line = Some(lines.len());
-            }
-            lines.push(format!(
-                "{} {} {} · {} tasks",
-                if i == index { "›" } else { " " },
-                if expanded.contains(&g.key) {
-                    "▾"
-                } else {
-                    "▸"
-                },
-                g.name,
-                g.processes.len()
-            ));
-            lines.push(format!(
-                "    CPU {:.1}% · RSS {} · DISK {}",
-                g.cpu,
-                bytes(g.memory, &a.cfg.units),
-                rate(g.read + g.write, &a.cfg.units, false)
-            ));
-            if a.page == Page::Gpu {
-                let measured: Vec<_> = g.processes.iter().filter_map(|p| p.gpu.value()).collect();
-                lines.push(if measured.is_empty() {
-                    "    GPU N/A · waiting or no readable GPU time counters".into()
-                } else {
-                    format!(
-                        "    GPU {:.1}% · reporting {}/{} tasks",
-                        measured.iter().map(|v| **v).sum::<f32>(),
-                        measured.len(),
-                        g.processes.len()
-                    )
-                });
-            }
-            lines.push(if g.traffic_count == 0 {
-                "    NET N/A".into()
-            } else {
-                format!(
-                    "    RX {} · TX {} · coverage {}/{}",
-                    rate(g.download, &a.cfg.units, true),
-                    rate(g.upload, &a.cfg.units, true),
-                    g.traffic_count,
-                    g.processes.len()
-                )
-            });
-            if expanded.contains(&g.key) {
-                for p in &g.processes {
-                    lines.push(format!(
-                        "      {} ({}) · {:.1}% CPU · {} RSS",
-                        p.name,
-                        p.pid,
-                        p.cpu,
-                        bytes(p.memory, &a.cfg.units)
-                    ));
-                    if a.page == Page::Gpu {
-                        lines.push(format!(
-                            "        GPU {}",
-                            avail(&p.gpu, |v| format!("{v:.1}%"))
-                        ));
-                    }
-                }
-            }
-        }
-        lines
-    } else {
-        wrapped(
-            if tab == 0 {
-                details(a, &sample)
-            } else {
-                history(a, &sample)
-            },
-            body.width,
-        )
-    };
     if let Some(selected) = selected_line
         && scroll == usize::MAX
     {
@@ -615,29 +673,27 @@ pub fn modal(b: &mut Buffer, rect: Rect, a: &mut App) {
             rr,
             0,
             text0,
-            if Some(i) == selected_line {
+            if Some(i) == selected_line || tab == 2 && i == 2 {
                 t.accent
             } else {
                 t.text
             },
         );
     }
-    line(
-        b,
-        r,
-        r.height.saturating_sub(1),
-        format!(
-            "←→ tabs · ↑↓ {} · {} / {}",
-            if tab == 2 {
-                "apps · Enter expand · PgUp/Dn scroll"
-            } else {
-                "scroll"
-            },
-            (scroll + 1).min(lines.len()),
-            lines.len()
-        ),
-        t.muted,
-    );
+    if lines.len() > body.height as usize {
+        line(
+            b,
+            r,
+            r.height - 1,
+            format!(
+                "{}–{} / {}    PgUp / PgDn",
+                scroll + 1,
+                scroll + body.height as usize,
+                lines.len()
+            ),
+            t.muted,
+        );
+    }
     if let Some(Layer::SystemsInfo {
         scroll: dest,
         index: idx,

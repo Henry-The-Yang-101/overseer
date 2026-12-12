@@ -268,7 +268,11 @@ pub fn demo(scenario: &str, t: f64) -> Sample {
         .map(|(i, name)| Proc {
             pid: if i == 11 { 1 } else { 400 + i as u32 * 137 },
             start: 1700000000 + i as u64,
-            parent: if i > 6 { 537 } else { 1 },
+            parent: match i {
+                11 => 0,
+                0..=6 => 1,
+                _ => 537,
+            },
             name: Arc::from(*name),
             command: Arc::from(format!("/Applications/{name}")),
             application: Arc::from(match i {

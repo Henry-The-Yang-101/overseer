@@ -65,7 +65,7 @@ pub fn draw(f: &mut Frame, a: &mut App, dt: std::time::Duration) {
         return;
     }
     let top = Rect::new(0, 0, area.width, 3);
-    let rail_h = if a.screen == Screen::ControlCenter {
+    let rail_h = if a.screen == Screen::ControlCenter || !a.replay_enabled {
         1
     } else if size >= SizeClass::Regular {
         3
@@ -77,7 +77,26 @@ pub fn draw(f: &mut Frame, a: &mut App, dt: std::time::Duration) {
     let dock = Rect::new(1, area.height - 1, area.width - 2, 1);
     chrome(b, top, a, size);
     if a.boot {
-        overlays::boot(b, stage, a);
+        let elapsed = a.started.elapsed().as_secs_f32();
+        if !a.history.is_empty() && a.screen == Screen::Teardown {
+            teardown::draw(b, stage, a, size);
+            // Illuminate outward from the chip as the self-test completes.
+            for y in stage.y..stage.bottom() {
+                for x in stage.x..stage.right() {
+                    let dx = (x - stage.x) as f32 / stage.width as f32 - 0.45;
+                    let dy = (y - stage.y) as f32 / stage.height as f32 - 0.32;
+                    let fade = 1. - ((elapsed - 0.15 - dx.hypot(dy)) * 3.).clamp(0., 1.);
+                    let cell = &mut b[(x, y)];
+                    cell.set_fg(theme::blend(cell.fg, t.void, fade));
+                    cell.set_bg(theme::blend(cell.bg, t.void, fade));
+                }
+            }
+        }
+        if a.history.is_empty() || elapsed < 1.16 || a.screen != Screen::Teardown {
+            overlays::boot(b, stage, a);
+        }
+        a.parts.clear();
+        a.hitmap.0.clear();
     } else if let Some(p) = a.zoom {
         overlays::detail(b, stage, a, p, true);
     } else {
@@ -254,11 +273,30 @@ fn chrome(b: &mut ratatui::buffer::Buffer, r: Rect, a: &mut App, size: SizeClass
             },
             |gb| format!("{gb} GB Storage"),
         );
-        format!(
+        let full = format!(
             "{name} / {chip} / {} Core CPU / {gpu} / {:.1} GiB Memory / {storage}",
             s.machine.cpu_count,
             s.machine.memory as f64 / 1024f64.powi(3)
-        )
+        );
+        let limit = (r.width.saturating_sub(21) as usize)
+            .saturating_sub(unicode_width::UnicodeWidthStr::width(status.as_str()));
+        let compact = format!(
+            "{name} / {chip} / {} CPU / {} / {:.0} GiB / {}",
+            s.machine.cpu_count,
+            gpu.replace("Core ", ""),
+            s.machine.memory as f64 / 1024f64.powi(3),
+            storage.trim_end_matches(" Storage")
+        );
+        if unicode_width::UnicodeWidthStr::width(full.as_str()) <= limit {
+            full
+        } else {
+            let mut info = compact;
+            while unicode_width::UnicodeWidthStr::width(info.as_str()) > limit {
+                let Some(pos) = info.rfind(" / ") else { break };
+                info.truncate(pos);
+            }
+            info
+        }
     };
     let status_width = unicode_width::UnicodeWidthStr::width(status.as_str()) as u16;
     text(
@@ -351,7 +389,6 @@ fn timeline(b: &mut ratatui::buffer::Buffer, r: Rect, a: &mut App) {
     let t = &a.theme;
     if !a.replay_enabled {
         a.rail = Rect::default();
-        line(b, r, 0, "Replay off · R to record", t.muted);
         return;
     }
     let end = a.latest_time();
@@ -436,8 +473,8 @@ fn status_line(b: &mut ratatui::buffer::Buffer, r: Rect, a: &App) {
     {
         format!(
             "{} · {} · Enter inspect / z zoom",
-            p.name(),
-            widgets::readout(*p, &a.sample(), a)
+            a.resolve(*p).selection_name(),
+            widgets::readout(a.resolve(*p), &a.sample(), a)
         )
     } else if !a.cfg.ui.onboarding_seen && a.started.elapsed().as_secs() < 12 {
         let i = (a.started.elapsed().as_secs() / 4).min(2) as usize;
@@ -454,17 +491,18 @@ fn status_line(b: &mut ratatui::buffer::Buffer, r: Rect, a: &App) {
 }
 fn hints(b: &mut ratatui::buffer::Buffer, r: Rect, a: &mut App, size: SizeClass) {
     let t = &a.theme;
-    let h = if let Some(layer) = a.layers.last() {
+    let h = if a.boot {
+        "Any key to skip"
+    } else if let Some(layer) = a.layers.last() {
         match layer {
             Layer::Ports => "p / Esc close ports",
             Layer::Caffeinate {
                 custom: Some(_), ..
             } => "Enter start   Esc back",
             Layer::Caffeinate { .. } => "↑↓ choose   Enter start   Esc cancel",
-            Layer::SystemsInfo { .. } => {
-                "←→ tabs   ↑↓ scroll / apps   Enter expand app   Esc close"
-            }
-            Layer::Help => "Esc close controls",
+            Layer::SystemsInfo { tab: 2, .. } => "←→ tabs   ↑↓ apps   Enter expand app   Esc close",
+            Layer::SystemsInfo { .. } => "←→ tabs   ↑↓ scroll   Esc close",
+            Layer::Help => "↑↓ scroll   PgUp/PgDn page   Esc close",
             Layer::Palette { .. } => "↑↓ choose   Enter run   Esc close",
             Layer::Signal { force, .. } => {
                 if *force {
@@ -504,7 +542,16 @@ fn hints(b: &mut ratatui::buffer::Buffer, r: Rect, a: &mut App, size: SizeClass)
         "Tab select   Enter inspect   v teardown   Space pause   / processes   ? help   : commands"
     };
     let mut h = h.to_owned();
-    if a.screen == Screen::Teardown && a.layers.is_empty() && !a.searching {
+    if a.screen == Screen::ControlCenter
+        && a.control.tab == crate::control::Tab::Bluetooth
+        && !a
+            .control
+            .selected_device()
+            .is_some_and(|d| d.model() == "airpods-pro")
+    {
+        h = h.replace("   x case", "");
+    }
+    if a.screen == Screen::Teardown && a.layers.is_empty() && !a.searching && !a.boot {
         if !h.contains("c caffeinate") {
             h.push_str("   c caffeinate");
         }
@@ -512,14 +559,35 @@ fn hints(b: &mut ratatui::buffer::Buffer, r: Rect, a: &mut App, size: SizeClass)
             h = h.replace("c caffeinate", "c caffeinate off");
         }
     }
+    if !a.boot
+        && a.layers.is_empty()
+        && !a.searching
+        && a.zoom.is_none()
+        && a.screen != Screen::ControlCenter
+        && !a.replay_enabled
+    {
+        h.push_str("   R record");
+        if a.screen == Screen::Systems {
+            h.push_str("   ? help");
+        }
+    }
+    let hint_area = if a.debug && r.width > 130 {
+        Rect::new(r.x, r.y, r.width.saturating_sub(20), r.height)
+    } else {
+        r
+    };
     let mut spans = vec![];
     let mut offset = 0;
-    for (i, part) in h.split("   ").enumerate() {
-        if i > 0 {
-            spans.push(Span::raw("   "));
-            offset += 3;
-        }
+    for part in h.split("   ") {
         let width = unicode_width::UnicodeWidthStr::width(part) as u16;
+        let gap = if offset > 0 { 3 } else { 0 };
+        if offset + gap + width > hint_area.width {
+            continue;
+        }
+        if gap > 0 {
+            spans.push(Span::raw("   "));
+            offset += gap;
+        }
         if part.starts_with("c caffeinate") && offset < r.width {
             a.hitmap.add(
                 Rect::new(r.x + offset, r.y, width.min(r.width - offset), 1),
@@ -535,11 +603,6 @@ fn hints(b: &mut ratatui::buffer::Buffer, r: Rect, a: &mut App, size: SizeClass)
             spans.push(Span::raw(part));
         }
     }
-    let hint_area = if a.debug && r.width > 130 {
-        Rect::new(r.x, r.y, r.width.saturating_sub(20), r.height)
-    } else {
-        r
-    };
     Paragraph::new(Line::from(spans)).render(hint_area, b);
     if a.debug && r.width > 130 {
         let s = format!("{:2.0}fps {:.2}ms", a.fps, a.render_ms);
@@ -553,7 +616,7 @@ pub fn ascii(b: &mut ratatui::buffer::Buffer) {
             .chars()
             .map(|ch| match ch {
                 '\u{2800}'..='\u{28ff}' => ':',
-                '█' | '▓' | '▒' | '░' | '■' | '▣' | '▰' => '#',
+                '▀'..='▇' | '█' | '▓' | '▒' | '░' | '■' | '▣' | '▰' => '#',
                 '▉'..='▏' => '|',
                 '◈' | '◇' | '◆' | '●' | '◎' => '*',
                 '≈' => '~',

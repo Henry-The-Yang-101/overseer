@@ -14,6 +14,7 @@ pub(crate) struct Meter {
     pub dt: f32,
     pub trail: std::collections::VecDeque<(std::time::Instant, Frame)>,
     levels: std::cell::RefCell<Vec<Bar>>,
+    sides: [std::cell::RefCell<Vec<f32>>; 2],
 }
 #[derive(Default, Clone, Copy)]
 struct Bar {
@@ -204,20 +205,14 @@ pub fn inspector(b: &mut Buffer, r: Rect, p: Part, a: &App) {
         truncate(&frame(a).status, rr.width as usize),
         t.text,
     );
-    let graph = Rect::new(rr.x, rr.y + 4, rr.width, rr.height.saturating_sub(9));
+    line(b, rr, 4, "STEREO OUTPUT  /  4× DISPLAY GAIN", t.accent);
+    let graph = row(rr, 5, rr.height.saturating_sub(9));
     waveform(b, graph, p, a, false);
     line(
         b,
         rr,
-        rr.height.saturating_sub(4),
-        "Stereo system output · display gain 4×",
-        t.muted,
-    );
-    line(
-        b,
-        rr,
         rr.height.saturating_sub(3),
-        "Includes headphones / external outputs; not driver telemetry.",
+        "Includes headphones and external outputs.",
         t.muted,
     );
     line(
@@ -268,6 +263,11 @@ pub fn bars(b: &mut Buffer, r: Rect, p: Part, a: &App, left: bool, frame: &Frame
     let Some(samples) = frame.channels.get(usize::from(p == Part::SpeakerRight)) else {
         return;
     };
+    if samples.is_empty() {
+        return;
+    }
+    let mut levels = a.meter.sides[usize::from(left)].borrow_mut();
+    levels.resize(r.height as usize, 0.);
     let half_height = r.height.saturating_sub(1) / 2;
     for y in 0..r.height {
         let start = y as usize * samples.len() / r.height as usize;
@@ -275,6 +275,13 @@ pub fn bars(b: &mut Buffer, r: Rect, p: Part, a: &App, left: bool, frame: &Frame
             .min(samples.len());
         let level =
             (samples[start..end].iter().map(|v| v * v).sum::<f32>() / (end - start) as f32).sqrt();
+        let decay = if a.motion == crate::motion::Motion::Full && a.meter.dt > 0. {
+            (-a.meter.dt / 0.13).exp()
+        } else {
+            0.
+        };
+        let level = level.max(levels[y as usize] * decay);
+        levels[y as usize] = level;
         let distance = if half_height == 0 {
             0.
         } else {

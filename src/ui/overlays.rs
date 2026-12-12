@@ -16,7 +16,10 @@ pub fn centered(r: Rect, w: u16, h: u16) -> Rect {
 pub fn draw(b: &mut Buffer, r: Rect, a: &mut App) {
     let t = a.theme.clone();
     if let Some(layer) = a.layers.last().cloned() {
-        let dim = if matches!(layer, Layer::Process { .. }) && r.width >= 98 {
+        let dim = if matches!(layer, Layer::Process { .. })
+            && r.width >= 98
+            && a.task_rect.height >= 16
+        {
             a.task_rect
         } else {
             r
@@ -29,8 +32,8 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App) {
             }
         }
         match layer {
-            Layer::Help => help(b, centered(r, 108, 28), a),
-            Layer::Ports => super::ports::modal(b, centered(r, 72, 25), a),
+            Layer::Help => help(b, centered(r, 82, 26), a),
+            Layer::Ports => super::ports::modal(b, centered(r, 80, 20), a),
             Layer::Caffeinate {
                 index,
                 custom,
@@ -110,6 +113,17 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App) {
                             t.text
                         },
                     );
+                    if !query.is_empty()
+                        && let Some((_, indices)) = crate::app::fuzzy(&query, &c.name)
+                    {
+                        for index in indices {
+                            if index + 2 < row0.width as u32 {
+                                b[(row0.x + 2 + index as u16, row0.y)]
+                                    .set_fg(t.accent)
+                                    .set_style(Style::new().bold());
+                            }
+                        }
+                    }
                     text(
                         b,
                         row0,
@@ -122,13 +136,6 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App) {
                 if commands.is_empty() {
                     line(b, rr, 4, "No matching commands", t.muted);
                 }
-                line(
-                    b,
-                    rr,
-                    rr.height - 1,
-                    "↑↓ choose   Enter run   Esc close",
-                    t.muted,
-                );
             }
             Layer::Inspector(p) => detail(b, centered(r, 112, 32), a, p, false),
             Layer::Signal { process, force } => {
@@ -188,18 +195,21 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App) {
                 line(b, rr, 11, "Enter does not send a signal.", t.muted);
             }
             Layer::Process { process, tab } => {
+                let mut t = t.clone();
+                t.accent = widgets::tint(a.page.part(), &t);
                 let rect = if r.width < 98 {
                     r
                 } else {
                     let w = r.width * if r.width >= 148 { 40 } else { 55 } / 100;
-                    Rect::new(r.right() - w, a.task_rect.y, w, a.task_rect.height)
+                    let height = a.task_rect.height.max(16).min(r.height);
+                    Rect::new(r.right() - w, r.bottom() - height, w, height)
                 };
                 Clear.render(rect, b);
                 let rr = frame(
                     b,
                     rect,
                     &format!("{} / PID {}", process.name, process.pid),
-                    "Esc back",
+                    &a.page.label().to_uppercase(),
                     true,
                     &t,
                 );
@@ -216,7 +226,7 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App) {
                     );
                     x += label.len() as u16 + 3;
                 }
-                let body = Rect::new(rr.x, rr.y + 2, rr.width, rr.height.saturating_sub(3));
+                let body = row(rr, 2, rr.height.saturating_sub(2));
                 let sample = a.sample();
                 let current = sample
                     .processes
@@ -226,27 +236,36 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App) {
                 match tab {
                     0 => processes::overview(b, body, current, a),
                     1 if !a.replay_enabled => {
-                        line(b, body, 0, "PROCESS HISTORY", t.accent);
-                        line(b, body, 2, "R starts replay recording in Systems.", t.text);
+                        let values = a.task_values(current, a.page);
+                        let span = values
+                            .iter()
+                            .position(|v| v.is_finite())
+                            .map_or(0, |n| (values.len() - 1 - n) * 5);
                         line(
                             b,
                             body,
-                            3,
-                            "Live task trends cover the last 2 minutes.",
+                            0,
+                            format!("LIVE TREND   {} of 02:00", duration(span as f64)),
+                            t.accent,
+                        );
+                        line(
+                            b,
+                            body,
+                            body.height.saturating_sub(1),
+                            "R starts replay recording in Systems.",
                             t.muted,
                         );
-                        let values = a.task_values(current, a.page);
                         let max = values.iter().copied().fold(1., f32::max);
                         line(
                             b,
                             body,
-                            5,
+                            2,
                             format!("{} · relative to peak", a.page.label().to_uppercase()),
                             widgets::tint(a.page.part(), &t),
                         );
                         spark(
                             b,
-                            row(body, 6, body.height),
+                            row(body, 3, body.height.saturating_sub(5)),
                             &values,
                             max,
                             widgets::tint(a.page.part(), &t),
@@ -255,18 +274,39 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App) {
                         );
                     }
                     1 => {
-                        line(b, body, 0, "CPU · one core = 100%", t.cpu);
-                        let history: Vec<_> = a
+                        let seconds = crate::app::WINDOWS[a.window];
+                        let records: Vec<_> = a
                             .history
                             .iter()
-                            .filter(|s| s.at <= sample.at)
+                            .filter(|s| s.at <= sample.at && s.at >= sample.at - seconds as f64)
                             .filter_map(|s| {
                                 s.processes
                                     .iter()
                                     .find(|p| p.key() == current.key())
-                                    .map(|p| p.cpu)
+                                    .map(|p| (s.at, p))
                             })
                             .collect();
+                        let span = records
+                            .first()
+                            .zip(records.last())
+                            .map_or(0., |(first, last)| last.0 - first.0);
+                        line(
+                            b,
+                            body,
+                            0,
+                            format!(
+                                "CPU · 100% per core   {} of {}",
+                                duration(span),
+                                duration(seconds as f64)
+                            ),
+                            t.cpu,
+                        );
+                        let history = crate::trends::timeline(
+                            records.iter().map(|(at, p)| (*at, p.cpu)),
+                            sample.at,
+                            seconds,
+                            1,
+                        );
                         let max = history.iter().copied().fold(100., f32::max);
                         let chart = scale_axis(
                             b,
@@ -286,17 +326,12 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App) {
                         );
                         let y = body.height / 2;
                         line(b, body, y, "MEMORY · resident bytes", t.memory);
-                        let mem: Vec<_> = a
-                            .history
-                            .iter()
-                            .filter(|s| s.at <= sample.at)
-                            .filter_map(|s| {
-                                s.processes
-                                    .iter()
-                                    .find(|p| p.key() == current.key())
-                                    .map(|p| p.memory as f32)
-                            })
-                            .collect();
+                        let mem = crate::trends::timeline(
+                            records.iter().map(|(at, p)| (*at, p.memory as f32)),
+                            sample.at,
+                            seconds,
+                            1,
+                        );
                         let max = mem.iter().copied().fold(1., f32::max);
                         let chart = scale_axis(
                             b,
@@ -419,13 +454,6 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App) {
                     }
                     _ => {}
                 }
-                line(
-                    b,
-                    rr,
-                    rr.height - 1,
-                    "←→ tabs   ↑↓ task   PgUp/Dn scroll   Esc close",
-                    t.muted,
-                );
             }
         }
     }
@@ -462,71 +490,105 @@ fn paragraph(b: &mut Buffer, r: Rect, text: &str, c: ratatui::style::Color) {
         .style(Style::new().fg(c))
         .render(r, b);
 }
-fn help(b: &mut Buffer, r: Rect, a: &App) {
+fn help(b: &mut Buffer, r: Rect, a: &mut App) {
+    use crate::app::Screen;
     let t = &a.theme;
+    let board = [
+        "TEARDOWN",
+        "Tab selects a part · arrows move across the board · g opens its page",
+        "Enter inspect · z zoom · m telemetry cells · L labels · H highlight",
+        "o mirror · p ports · c caffeinate · e toggle speaker capture",
+        "Dashed power lines show an inferred adapter route.",
+    ];
+    let systems = [
+        "SYSTEMS",
+        "← → or Tab switch pages · ↑ ↓ select task · Enter inspect",
+        "i stats, history and apps · z expand visualizer · f pin task",
+        "/ filter · s sort · S reverse · T tree · Shift+← → fold tree",
+        "Drawer   ← → tabs · ↑ ↓ tasks · PgUp/PgDn scroll",
+        "X signal prompt · y confirms SIGTERM · Y confirms SIGKILL",
+        "Enter never sends a signal. Signals are disabled in demo and replay.",
+    ];
+    let controls = [
+        "CONTROL CENTER",
+        "Tab / Shift+Tab switch tabs · ↑ ↓ select · r refresh",
+        "Wi-Fi         s start or cancel speed test",
+        "Bluetooth     Drag or [ ] orbit · 0 automatic · b change style",
+        "              d device details · x open or close AirPods case",
+        "Display       ↑ ↓ select display",
+        "Sound         i / o inputs or outputs · Enter set device",
+        "Now Playing   j previous · k / Space play or pause · l next",
+        "              ← → seek 10s · ↑ ↓ players · b artwork style",
+        "Sound and Now Playing   + − volume · m mute · e capture",
+    ];
+    let global = [
+        "NAVIGATION",
+        "1 Teardown · 2 Systems · 3 Control Center · v cycle views",
+        "t theme · a motion · : commands · ? help · Esc back · q quit",
+        "Click to select · double-click to inspect · scroll to move",
+        "",
+        "REPLAY",
+        "R record · Space pause or play · , . step · < > step ten",
+        "{ } spikes · [ ] window · + − speed · End live · drag to scrub",
+        "≈ estimate · N/A unavailable · zero means measured zero",
+    ];
+    let sections = [
+        (Screen::Teardown, board.as_slice()),
+        (Screen::Systems, systems.as_slice()),
+        (Screen::ControlCenter, controls.as_slice()),
+    ];
+    let mut entries = vec![];
+    for current in [true, false] {
+        for (screen, lines) in sections {
+            if (screen == a.screen) == current {
+                entries.extend_from_slice(lines);
+                entries.push("");
+            }
+        }
+        if current {
+            entries.extend_from_slice(&global);
+            entries.push("");
+        }
+    }
+    let lines = super::insights::wrapped(
+        entries.into_iter().map(str::to_string).collect(),
+        r.width.saturating_sub(4),
+    );
+    let height = r.height.saturating_sub(3) as usize;
+    a.detail_scroll = a.detail_scroll.min(lines.len().saturating_sub(height));
     Clear.render(r, b);
-    let rr = frame(b, r, "OVERSEER / CONTROLS", "Esc close", true, t);
-    let entries = if a.screen == crate::app::Screen::ControlCenter {
-        vec![
-            "1 Teardown · 2 Systems · 3 Control Center",
-            "Tab / Shift+Tab switches tabs · ↑ ↓ selects devices",
-            "",
-            "WI-FI        s speed test / cancel · r refresh",
-            "BLUETOOTH    ↑ ↓ devices · r refresh",
-            "DISPLAY      ↑ ↓ displays · r refresh",
-            "SOUND        i / o input / output · Enter set device",
-            "             + / − volume · m mute · e audio capture",
-            "NOW PLAYING  j prev · k / Space play/pause · l next",
-            "             ↑ / ↓ switch players · ← / → seek 10s",
-            "             + / − volume · m mute · e audio capture",
-            "",
-            "R replay recording · t theme · a motion · : commands · q quit",
-        ]
-    } else {
-        vec![
-            "1 Teardown · 2 Systems · 3 Control Center · v cycles views",
-            "",
-            "SYSTEMS   ← → or Tab / Shift+Tab switches resource pages",
-            "          ↑ ↓ selects tasks · Enter opens the inspector",
-            "          / filters · s sort · S reverse · T tree · ⇧← ⇧→ folds tree",
-            "          z expands visualizer · f pins task · X opens signal prompt",
-            "DRAWER    ← → tabs · ↑ ↓ tasks · PgUp/PgDn scroll · Esc closes",
-            "TEARDOWN  Tab selects · arrows navigate · g opens resource page",
-            "          Enter inspects · z zooms · m telemetry cells · L labels",
-            "          H highlights · o mirrors · p connected ports · c caffeinate",
-            "",
-            "HISTORY   R record · Space pause/play · , . step · < > step ten",
-            "          { } spikes · [ ] window · + - speed · End returns live",
-            "LOOK      t theme · a motion · : command palette · ? help",
-            "MOUSE     Click page / part / task · double-click inspect",
-            "          Drag timeline to scrub · wheel to scroll tasks",
-            "",
-            "VALUES    ≈ estimate · N/A unavailable · zero means measured zero",
-            "SIGNALS   y sends SIGTERM; Y sends SIGKILL. Enter never confirms.",
-            "          Signals disabled in demo / replay. PID identity is checked.",
-            "Esc backs out one layer. q or Ctrl+C quits and restores the terminal.",
-        ]
-    };
-    for (i, l) in entries.iter().enumerate() {
+    let rr = frame(
+        b,
+        r,
+        "OVERSEER / CONTROLS",
+        &format!(
+            "{}–{} / {}",
+            a.detail_scroll + 1,
+            (a.detail_scroll + height).min(lines.len()),
+            lines.len()
+        ),
+        true,
+        t,
+    );
+    for (i, l) in lines.iter().skip(a.detail_scroll).take(height).enumerate() {
         line(
             b,
             rr,
             i as u16 + 1,
             l,
-            if i == 0 { t.accent } else { t.text },
+            if l == &l.to_uppercase() {
+                t.accent
+            } else {
+                t.text
+            },
         );
     }
 }
 pub fn boot(b: &mut Buffer, r: Rect, a: &App) {
     let t = &a.theme;
-    let rr = frame(
-        b,
-        centered(r, 88, 18),
-        "O V E R S E E R",
-        "POWER-ON SELF TEST",
-        true,
-        t,
-    );
+    let panel = centered(r, 88, 18);
+    Clear.render(panel, b);
+    let rr = frame(b, panel, "O V E R S E E R", "POWER-ON SELF TEST", true, t);
     let s = a.sample();
     line(
         b,
@@ -591,8 +653,9 @@ pub fn boot(b: &mut Buffer, r: Rect, a: &App) {
     );
 }
 pub fn detail(b: &mut Buffer, r: Rect, a: &mut App, part: Part, zoom: bool) {
-    let t = a.theme.clone();
+    let mut t = a.theme.clone();
     let p = a.resolve(part);
+    t.accent = widgets::tint(p, &t);
     if matches!(p, Part::SpeakerLeft | Part::SpeakerRight) {
         super::audio::inspector(b, r, p, a);
         return;
@@ -694,6 +757,19 @@ pub fn detail(b: &mut Buffer, r: Rect, a: &mut App, part: Part, zoom: bool) {
             t.text,
         );
         text(b, widget, ring_w + 3, 8, watts(&s.power[0]), t.text);
+    } else if p == Part::Memory && widget.height >= 9 {
+        line(
+            b,
+            widget,
+            0,
+            format!(
+                "{} USED   /   {}",
+                bytes(s.memory_used, &a.cfg.units),
+                bytes(s.machine.memory, &a.cfg.units)
+            ),
+            t.bright,
+        );
+        widgets::content(b, row(widget, 2, widget.height - 2), p, &s, a);
     } else {
         widgets::content(b, widget, p, &s, a);
     }
@@ -732,20 +808,29 @@ pub fn detail(b: &mut Buffer, r: Rect, a: &mut App, part: Part, zoom: bool) {
         &t,
         a.cfg.ui.glyphs == "ascii",
     );
-    line(
-        b,
-        inside,
-        hist_y + hist_h,
-        format!(
-            "{} history   min {}   peak {}   {}",
-            ["1m", "5m", "15m", "1h"][a.window],
-            widgets::history_label(p, history.iter().copied().reduce(f32::min).unwrap_or(0.), a),
-            widgets::history_label(p, history.iter().copied().reduce(f32::max).unwrap_or(0.), a),
-            widgets::readout(p, &s, a)
-        ),
-        t.muted,
-    );
-    if history.is_empty() {
+    if !history.is_empty() {
+        line(
+            b,
+            inside,
+            hist_y + hist_h,
+            format!(
+                "{} history   min {}   peak {}   {}",
+                ["1m", "5m", "15m", "1h"][a.window],
+                widgets::history_label(
+                    p,
+                    history.iter().copied().reduce(f32::min).unwrap_or(0.),
+                    a
+                ),
+                widgets::history_label(
+                    p,
+                    history.iter().copied().reduce(f32::max).unwrap_or(0.),
+                    a
+                ),
+                widgets::readout(p, &s, a)
+            ),
+            t.muted,
+        );
+    } else {
         line(
             b,
             plot_area,
