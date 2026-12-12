@@ -46,17 +46,18 @@ impl Stereo {
         });
         let side = usize::from(peaks[1].abs() > peaks[0].abs());
         let latest = channels[side].last().copied().unwrap_or_default();
+        let drive = (2. * peaks[side] + latest) / 3.;
         Some(Self {
             levels: [frame.level(0), frame.level(1)],
             peaks: peaks.map(f32::abs),
-            drive: (2. * peaks[side] + latest) / 3.,
+            // Limit before easing so loud peaks get the same soft edge as quiet ones.
+            drive: (drive * 5.).tanh(),
         })
     }
 }
 
 impl Meter {
     // The output visualizer draws the last second and a half of stereo energy.
-    // Smooth the waves and meters independently, leaving the cone drive raw.
     pub fn push(&mut self, frame: &Frame) {
         self.levels.get_mut().clear();
         let Some(mut stereo) = Stereo::measure(frame) else {
@@ -75,6 +76,12 @@ impl Meter {
             let dt = now.duration_since(*last).as_secs_f32();
             if dt < 0.012 {
                 return;
+            }
+            // Keep at least 92% of each hit. Fade the carryover on slow frames
+            // and let silence stop the cone immediately.
+            if stereo.drive != 0. {
+                let carry = (-dt / 0.013).exp().min(0.08);
+                stereo.drive += (previous.drive - stereo.drive) * carry;
             }
             // Peak readouts fall at 24 dB/s, independently of the waves.
             let decay = 10_f32.powf(-1.2 * dt);
@@ -365,18 +372,26 @@ pub fn bars(b: &mut Buffer, r: Rect, p: Part, a: &App, left: bool, frame: &Frame
 }
 
 #[test]
-fn cone_returns_to_rest_while_meters_still_hold_the_hit() {
+fn cone_eases_the_hit_and_stops_while_meters_still_hold_it() {
+    use std::time::{Duration, Instant};
+
+    let tick = Duration::from_millis(33);
     let mut meter = Meter::default();
     let mut frame = Frame {
         channels: vec![vec![0.25, 0.], vec![-0.75, 0.]],
         ..Frame::default()
     };
+    let target = Stereo::measure(&frame).unwrap().drive;
+    meter
+        .trail
+        .push_back((Instant::now() - tick, Stereo::default()));
     meter.push(&frame);
     let (time, hit) = meter.trail.back_mut().unwrap();
     assert!(hit.drive < 0.);
+    assert!((0.90..1.).contains(&(hit.drive / target)));
     assert_eq!(hit.peaks, [0.25, 0.75]);
 
-    *time -= std::time::Duration::from_millis(33);
+    *time -= tick;
     for channel in &mut frame.channels {
         channel.fill(0.);
     }

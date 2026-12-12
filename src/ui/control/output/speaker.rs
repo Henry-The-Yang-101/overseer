@@ -143,9 +143,9 @@ impl Driver {
 
 impl Scene<'_> {
     pub(super) fn speaker(&self, b: &mut Buffer, r: Rect, a: &App, drive: f32) {
-        // Soft-limit loud hits to keep the diaphragm inside the surround.
+        // Allow more outward travel than inward travel inside the surround.
         let travel = if a.motion == Motion::Full {
-            (drive * 5.).tanh() * if drive < 0. { 0.23 } else { 0.30 }
+            drive * if drive < 0. { 0.23 } else { 0.30 }
         } else {
             0.
         };
