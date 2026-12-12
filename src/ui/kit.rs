@@ -323,7 +323,7 @@ pub fn max_pool(data: &[f32], n: usize) -> Vec<f32> {
             data[i * data.len() / n..((i + 1) * data.len() / n).max(i * data.len() / n + 1)]
                 .iter()
                 .copied()
-                .fold(0., f32::max)
+                .fold(f32::NAN, f32::max)
         })
         .collect()
 }
@@ -377,6 +377,9 @@ pub fn spark(b: &mut Buffer, r: Rect, data: &[f32], max: f32, c: Color, t: &Them
     let offset = r.width as usize * 2 - data.len();
     let h = r.height as i32 * 4;
     for (i, v) in data.iter().enumerate() {
+        if !v.is_finite() {
+            continue;
+        }
         let count = ((*v / max.max(0.001)).clamp(0., 1.) * h as f32).round() as i32;
         for y in 0..count.max(1) {
             g.set(
@@ -499,7 +502,12 @@ pub fn stretch(data: &[f32], n: usize) -> Vec<f32> {
             let x = i as f32 * (data.len() - 1) as f32 / n.saturating_sub(1).max(1) as f32;
             let j = x as usize;
             let f = x - j as f32;
-            data[j] + (data[(j + 1).min(data.len() - 1)] - data[j]) * f
+            let next = data[(j + 1).min(data.len() - 1)];
+            if f == 0. || !next.is_finite() || !data[j].is_finite() {
+                data[x.round() as usize]
+            } else {
+                data[j] + (next - data[j]) * f
+            }
         })
         .collect()
 }

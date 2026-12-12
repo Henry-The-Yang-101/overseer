@@ -535,6 +535,7 @@ pub struct App {
     pub motion: Motion,
     pub demo: Option<String>,
     pub(crate) replay_enabled: bool,
+    pub(crate) trends: crate::trends::Trends,
     /// Contains only the latest sample while replay is off.
     pub history: VecDeque<Arc<Sample>>,
     pub empty: Arc<Sample>,
@@ -643,6 +644,7 @@ impl App {
             motion,
             demo,
             replay_enabled: false,
+            trends: Default::default(),
             history: VecDeque::new(),
             empty: Arc::new(Sample::default()),
             cursor: None,
@@ -800,6 +802,16 @@ impl App {
         }
         self.record_task_history(&s);
         s.energy_wh = self.energy_wh;
+        if self.history.back().is_some_and(|old| {
+            !old.tiers
+                .iter()
+                .flat_map(|t| &t.cores)
+                .map(|c| &c.channel)
+                .eq(s.tiers.iter().flat_map(|t| &t.cores).map(|c| &c.channel))
+        }) {
+            self.trends = Default::default();
+        }
+        self.trends.push(&s);
         self.anim.ingest(&s);
         self.last_received = Instant::now();
         if self.replay_enabled {
@@ -1072,39 +1084,35 @@ impl App {
     }
     pub fn task_values(&self, p: &Proc, page: Page) -> Vec<f32> {
         let s = self.sample();
-        if let Some(points) = self.task_history.get(&p.key()) {
-            let points: Vec<_> = points
-                .iter()
-                .filter(|(at, _)| *at <= s.at && *at >= s.at - 120.)
-                .map(|(_, v)| v[page.index()])
-                .filter(|v| v.is_finite())
-                .collect();
-            if points.len() > 1 {
-                return points;
-            }
+        if self.cursor.is_none()
+            && let Some(points) = self.task_history.get(&p.key())
+        {
+            return crate::trends::timeline(
+                points.iter().map(|(at, v)| (*at, v[page.index()])),
+                s.at,
+                120,
+                5,
+            );
         }
-        let mut last = -1.;
-        self.history
-            .iter()
-            .filter(|h| h.at <= s.at && h.at >= s.at - 120.)
-            .filter(|h| {
-                let changed = h.process_at != last;
-                last = h.process_at;
-                changed
-            })
-            .filter_map(|h| {
-                h.processes
-                    .iter()
-                    .find(|v| v.key() == p.key())
-                    .and_then(|p| {
-                        if page == Page::Gpu {
-                            p.gpu.value().copied()
-                        } else {
-                            Some(crate::ui::processes::primary(p, page, h))
-                        }
-                    })
-            })
-            .collect()
+        crate::trends::timeline(
+            self.history
+                .iter()
+                .rev()
+                .take_while(|h| h.at >= s.at - 120.)
+                .filter(|h| h.at <= s.at)
+                .filter_map(|h| {
+                    let task = h.processes.iter().find(|v| v.key() == p.key())?;
+                    let v = if page == Page::Gpu {
+                        task.gpu.value().copied()?
+                    } else {
+                        crate::ui::processes::primary(task, page, h)
+                    };
+                    Some((h.process_at, v))
+                }),
+            s.at,
+            120,
+            5,
+        )
     }
     pub fn preview_proc(&self) -> Option<Proc> {
         if self.screen == Screen::Systems {
@@ -1122,12 +1130,10 @@ impl App {
             .cloned()
     }
     pub fn history_values(&self, part: Part) -> Vec<f32> {
-        let end = self.sample().at;
-        self.history
-            .iter()
-            .filter(|s| s.at >= end - 60. && s.at <= end && metric_available(part, s))
-            .map(|s| metric(part, s))
-            .collect()
+        self.series(
+            crate::trends::Signal::Part(if part == Part::Soc { Part::Cpu } else { part }),
+            60,
+        )
     }
     pub fn select(&mut self, p: Part) {
         if self.screen == Screen::Teardown && matches!(p, Part::SpeakerLeft | Part::SpeakerRight) {
@@ -1630,6 +1636,7 @@ impl App {
                 self.spike_marks.clear();
                 self.system_events.clear();
                 self.archive_processes = Arc::new(vec![]);
+                self.trends = Default::default();
                 self.task_history.clear();
                 self.task_history_at = -5.;
                 self.archive_process_at = -15.;

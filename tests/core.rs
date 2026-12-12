@@ -177,6 +177,21 @@ fn filters_expansion_and_escape_are_safe() {
     assert!(!a.quit);
 }
 #[test]
+fn live_charts_keep_numeric_history_and_leave_sampling_gaps_blank() {
+    let mut a = app();
+    a.ingest(metrics::demo("balanced", 0.));
+    let first = a.history_values(Part::Cpu);
+    assert_eq!(first.iter().filter(|v| v.is_finite()).count(), 1);
+    a.ingest(metrics::demo("balanced", 1.));
+    a.ingest(metrics::demo("balanced", 5.));
+    assert_eq!(a.history.len(), 1);
+    let chart = a.history_values(Part::Cpu);
+    assert!(chart[55].is_finite() && chart[56].is_finite());
+    assert!(chart[57..60].iter().all(|v| v.is_nan()));
+    assert_eq!(chart[60], a.sample().cpu);
+}
+
+#[test]
 fn paused_replay_pins_telemetry_task_values_and_energy() {
     let mut a = app();
     assert_eq!(a.history.len(), 1);

@@ -351,20 +351,10 @@ pub fn inspector(b: &mut Buffer, r: Rect, a: &App, zoom: bool) {
                 t.muted,
                 i == 1,
             );
-            let history: Vec<_> = a
-                .history
-                .iter()
-                .filter(|sample| {
-                    sample.at <= s.at && sample.at >= s.at - crate::app::WINDOWS[a.window] as f64
-                })
-                .filter_map(|sample| {
-                    sample
-                        .fans
-                        .value()
-                        .and_then(|fans| fans.get(i))
-                        .map(|fan| fan.rpm as f32)
-                })
-                .collect();
+            let history = a.series(
+                crate::trends::Signal::Part(if i == 0 { Part::Fan0 } else { Part::Fan1 }),
+                crate::app::WINDOWS[a.window],
+            );
             let graph = row(pane, 1, pane.height.saturating_sub(1));
             if history.is_empty() {
                 aligned(b, graph, 0, "No recorded readings", t.muted, i == 1);

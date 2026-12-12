@@ -266,9 +266,9 @@ fn cpu(b: &mut Buffer, r: Rect, s: &Sample, a: &App) {
                 .unwrap_or(1);
             let rows = (cluster.cores.len() as u16).div_ceil(columns);
             let max_h = body.height.saturating_sub(2) / rows.max(1);
-            let performance_h = max_h.min(7);
+            let performance_h = max_h;
             let h = if cluster.tier.label == "E" {
-                performance_h.saturating_sub(2).max(3).min(max_h)
+                performance_h.saturating_sub(1).max(5).min(max_h)
             } else {
                 performance_h
             };
@@ -277,7 +277,7 @@ fn cpu(b: &mut Buffer, r: Rect, s: &Sample, a: &App) {
                 let cell_w = width / columns;
                 let rect = Rect::new(
                     x + col * cell_w,
-                    body.y + 2 + i as u16 / columns * h,
+                    body.y + 2 + i as u16 / columns * max_h,
                     cell_w.saturating_sub(1),
                     h,
                 );
@@ -370,25 +370,14 @@ fn cpu_core(
     let t = &a.theme;
     let ascii = a.cfg.ui.glyphs == "ascii";
     let key = format!("{}:{}:{}", tier.label, c.die, c.id);
-    let history: Vec<_> = a
-        .history
-        .iter()
-        .filter(|h| h.at <= s.at && h.at >= s.at - 60.)
-        .filter_map(|s| {
-            s.tiers
-                .iter()
-                .find(|t| t.label == tier.label)
-                .and_then(|t| t.cores.iter().find(|v| v.id == c.id && v.die == c.die))
-                .map(|c| (s.at, c.active))
-        })
-        .collect();
+    let history = a.core_series(&c.channel, 60);
     let mood = if a.cursor.is_none() {
         a.anim.moods.get(&key).map_or(Mood::Idle, |m| m.mood)
     } else {
         let mut tracker = crate::motion::MoodTracker::default();
-        for (at, active) in &history {
-            if *at >= s.at - 10. {
-                tracker.update(*active, *at);
+        for (age, active) in history.iter().rev().take(11).enumerate().rev() {
+            if active.is_finite() {
+                tracker.update(*active, s.at - age as f64);
             }
         }
         tracker.mood
@@ -405,14 +394,10 @@ fn cpu_core(
         color,
     );
     if inside.height >= 3 {
-        let values = history
-            .iter()
-            .map(|(_, active)| *active)
-            .collect::<Vec<_>>();
         spark(
             b,
             row(inside, 1, inside.height - 2),
-            &values,
+            &history,
             1.,
             color,
             t,
@@ -435,42 +420,7 @@ fn gpu(b: &mut Buffer, r: Rect, s: &Sample, a: &App) {
     } else {
         r.width
     };
-    let n = w as usize * h as usize;
-    let ranks = tile_ranks(n);
-    let visual = if a.motion == crate::motion::Motion::Full && a.cursor.is_none() {
-        a.anim.gpu.pos
-    } else {
-        *v
-    };
-    let lit = (visual * n as f32).round() as usize;
-    let phase = if a.motion == crate::motion::Motion::Full {
-        a.anim.phases.get("gpu").copied().unwrap_or(0.)
-    } else {
-        0.
-    };
-    for y in 0..h {
-        for x in 0..w {
-            let i = y as usize * w as usize + x as usize;
-            let on = ranks[i] < lit;
-            let glyph = if on {
-                if (phase - (x + y) as f32 / 12.).sin() > 0.3 {
-                    '█'
-                } else {
-                    '▓'
-                }
-            } else {
-                '·'
-            };
-            text(
-                b,
-                r,
-                x,
-                y,
-                glyph.to_string(),
-                if on { t.gpu } else { t.wire },
-            );
-        }
-    }
+    let phase = shader_banks(b, Rect::new(r.x, r.y, w, h), a, *v);
     if r.width > 40 {
         let rr = Rect::new(r.x + w + 2, r.y, r.width - w - 2, h);
         let mut grid = BrailleGrid::new(rr.width, rr.height);
@@ -511,20 +461,53 @@ fn gpu(b: &mut Buffer, r: Rect, s: &Sample, a: &App) {
         );
     }
 }
-pub fn tile_ranks(n: usize) -> Vec<usize> {
-    let mut order: Vec<_> = (0..n).collect();
-    let mut seed = 42u64;
-    for i in (1..n).rev() {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        order.swap(i, seed as usize % (i + 1));
+/// All banks share the measured aggregate load. Offset the fractional
+/// cells between banks to keep the total accurate even at low utilization.
+pub fn shader_banks(b: &mut Buffer, r: Rect, a: &App, value: f32) -> f32 {
+    let phase = if a.motion == crate::motion::Motion::Full {
+        a.anim.phases.get("gpu").copied().unwrap_or(0.)
+    } else {
+        0.
+    };
+    let load = if a.motion == crate::motion::Motion::Full && a.cursor.is_none() {
+        a.anim.gpu.pos
+    } else {
+        value
     }
-    let mut rank = vec![0; n];
-    for (i, v) in order.into_iter().enumerate() {
-        rank[v] = i;
+    .clamp(0., 1.);
+    let cols = (r.width / 10).clamp(1, 12);
+    let rows = (r.height / 4).clamp(1, 6);
+    let t = &a.theme;
+    for j in 0..rows {
+        let y0 = j * (r.height + 1) / rows;
+        let h = (j + 1) * (r.height + 1) / rows - y0 - 1;
+        for i in 0..cols {
+            let x0 = i * (r.width + 1) / cols;
+            let w = (i + 1) * (r.width + 1) / cols - x0 - 1;
+            let shift = ((i + j * cols) as f32 * 0.618034).fract();
+            let lit = (load * (w * h) as f32 + shift) as u16;
+            for y in 0..h {
+                for x in 0..w {
+                    let on = x * h + h - 1 - y < lit;
+                    let glint = (phase * 2. - (x + x0 + y + y0) as f32 * 0.21)
+                        .cos()
+                        .max(0.)
+                        .powi(6);
+                    let cell = &mut b[(r.x + x0 + x, r.y + y0 + y)];
+                    if on {
+                        cell.set_char(if glint > 0.7 { '█' } else { '▰' })
+                            .set_fg(blend(t.gpu, t.bright, glint * 0.68))
+                            .set_bg(blend(t.panel, t.gpu, 0.24));
+                    } else {
+                        cell.set_char('·')
+                            .set_fg(t.wire)
+                            .set_bg(blend(t.panel, t.substrate, 0.45));
+                    }
+                }
+            }
+        }
     }
-    rank
+    phase
 }
 fn ane(b: &mut Buffer, r: Rect, s: &Sample, a: &App) {
     let t = &a.theme;
@@ -555,6 +538,10 @@ fn ane(b: &mut Buffer, r: Rect, s: &Sample, a: &App) {
         );
     }
 }
+pub fn memory_layout(w: u16, h: u16) -> (u16, u16, u16) {
+    let banks = (w / 13).clamp(1, 12);
+    (banks, (w + 1) / banks - 1, h - h / 5)
+}
 fn memory(b: &mut Buffer, r: Rect, s: &Sample, a: &App) {
     let t = &a.theme;
     let Some(m) = s.memory.value() else {
@@ -565,7 +552,8 @@ fn memory(b: &mut Buffer, r: Rect, s: &Sample, a: &App) {
         .height
         .saturating_sub(if r.height >= 6 { 3 } else { 1 })
         .max(1);
-    let n = r.width as usize * h as usize;
+    let (banks, bw, bh) = memory_layout(r.width, h);
+    let n = (banks as usize) * (bw as usize) * (bh as usize);
     let counts = crate::metrics::allocate_cells(*m, n);
     let followed = a
         .preview_proc()
@@ -577,33 +565,23 @@ fn memory(b: &mut Buffer, r: Rect, s: &Sample, a: &App) {
                 .round() as usize
         })
         .min(counts[1]);
-    let glyphs = ['▣', '■', '⣿', '▒', '·'];
-    let colors = [
-        blend(t.memory, t.text, 0.4),
-        t.memory,
-        blend(t.memory, t.accent, 0.5),
-        t.muted,
-        t.wire,
-    ];
+    let glyphs = ['▣', '▪', '⣿', '▒', '·'];
+    let colors = [t.gpu, t.memory, t.ane, t.cpu, t.wire];
     let mut i = 0;
+    let left = r.width.saturating_sub((bw + 1) * banks - 1) / 2;
     for category in 0..5 {
         for _ in 0..counts[category] {
-            text(
-                b,
-                r,
-                (i % r.width as usize) as u16,
-                (i / r.width as usize) as u16,
-                glyphs[category].to_string(),
-                colors[category],
-            );
-            if category == 1
-                && i >= counts[0]
-                && i < counts[0] + followed
-                && let Some(cell) = b.cell_mut((
-                    r.x + (i % r.width as usize) as u16,
-                    r.y + (i / r.width as usize) as u16,
-                ))
-            {
+            let bank = i / (bw as usize * bh as usize);
+            let y = (i / bw as usize % bh as usize) as u16;
+            let x = left + bank as u16 * (bw + 1) + (i % bw as usize) as u16;
+            let cell = &mut b[(r.x + x, r.y + y + y / 4)];
+            let color = colors[category];
+            cell.set_char(glyphs[category]).set_fg(color).set_bg(blend(
+                t.panel,
+                color,
+                if category == 4 { 0.08 } else { 0.21 },
+            ));
+            if category == 1 && i < counts[0] + followed {
                 cell.set_bg(t.wire).set_fg(t.bright);
             }
             i += 1;
@@ -626,28 +604,18 @@ fn memory(b: &mut Buffer, r: Rect, s: &Sample, a: &App) {
         color,
     );
     if r.height >= 6 {
-        line(
-            b,
-            r,
-            h + 1,
-            format!(
-                "▣ Wired {}   ■ App {}",
-                bytes(m[0], &a.cfg.units),
-                bytes(m[1], &a.cfg.units)
-            ),
-            t.muted,
-        );
-        line(
-            b,
-            r,
-            h + 2,
-            format!(
-                "⣿ Comp {}  ▒ Cache {}",
-                bytes(m[2], &a.cfg.units),
-                bytes(m[3], &a.cfg.units)
-            ),
-            t.muted,
-        );
+        let cols = if r.width >= 80 { 4 } else { 2 };
+        for (i, name) in ["Wired", "App", "Comp", "Cache"].iter().enumerate() {
+            let x = i as u16 % cols * (r.width / cols);
+            text(
+                b,
+                r,
+                x,
+                h + 1 + i as u16 / cols,
+                format!("{} {name} {}", glyphs[i], bytes(m[i], &a.cfg.units)),
+                colors[i],
+            );
+        }
     }
 }
 fn power(b: &mut Buffer, r: Rect, s: &Sample, a: &App) {

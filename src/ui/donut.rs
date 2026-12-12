@@ -90,7 +90,10 @@ fn software(p: Params, points: &[SurfacePoint]) -> Vec<u32> {
             continue;
         }
         let n = rotate(point.normal, p);
-        let luminance = ((n[1] - n[2]) * FRAC_1_SQRT_2).clamp(0., 1.);
+        let key = ((n[1] - n[2]) * FRAC_1_SQRT_2).max(0.);
+        let rim = (1. - n[2].abs()).powi(3);
+        let glint = (0.383 * n[1] - 0.924 * n[2]).max(0.).powi(24);
+        let luminance = (key * 0.85 + rim * 0.25 + glint * 0.46).min(1.);
         let shade = (luminance * (RAMP.len() - 1) as f32).round() as u32 + 1;
         // Depth in the high bits makes a single max operation select the nearest
         // sample and its shade together. Zero means empty; even unlit surfaces occlude.

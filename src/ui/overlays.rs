@@ -1,6 +1,6 @@
 use super::{kit::*, processes, theme::blend, widgets};
 use crate::{
-    app::{App, CAFFEINATE_OPTIONS, Layer, Part, filtered_commands, metric},
+    app::{App, CAFFEINATE_OPTIONS, Layer, Part, filtered_commands},
     motion::Motion,
 };
 use ratatui::{
@@ -25,6 +25,7 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App) {
             for x in dim.x..dim.right() {
                 let c = &mut b[(x, y)];
                 c.set_fg(blend(c.fg, t.void, 0.55));
+                c.set_bg(blend(c.bg, t.void, 0.55));
             }
         }
         match layer {
@@ -224,6 +225,35 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App) {
                     .unwrap_or(&process);
                 match tab {
                     0 => processes::overview(b, body, current, a),
+                    1 if !a.replay_enabled => {
+                        line(b, body, 0, "PROCESS HISTORY", t.accent);
+                        line(b, body, 2, "R starts replay recording in Systems.", t.text);
+                        line(
+                            b,
+                            body,
+                            3,
+                            "Live task trends cover the last 2 minutes.",
+                            t.muted,
+                        );
+                        let values = a.task_values(current, a.page);
+                        let max = values.iter().copied().fold(1., f32::max);
+                        line(
+                            b,
+                            body,
+                            5,
+                            format!("{} · relative to peak", a.page.label().to_uppercase()),
+                            widgets::tint(a.page.part(), &t),
+                        );
+                        spark(
+                            b,
+                            row(body, 6, body.height),
+                            &values,
+                            max,
+                            widgets::tint(a.page.part(), &t),
+                            &t,
+                            a.cfg.ui.glyphs == "ascii",
+                        );
+                    }
                     1 => {
                         line(b, body, 0, "CPU · one core = 100%", t.cpu);
                         let history: Vec<_> = a
@@ -669,26 +699,15 @@ pub fn detail(b: &mut Buffer, r: Rect, a: &mut App, part: Part, zoom: bool) {
     }
     let hist_y = header_h + 1;
     let hist_h = inside.height.saturating_sub(header_h + 7).max(1);
-    let history: Vec<_> = a
-        .history
-        .iter()
-        .filter(|h| {
-            h.at >= s.at - crate::app::WINDOWS[a.window] as f64
-                && h.at <= s.at
-                && crate::app::metric_available(p, h)
-        })
-        .filter_map(|h| {
-            if let Some((tier, c)) = core {
-                h.tiers
-                    .iter()
-                    .find(|t| t.label == tier.label)
-                    .and_then(|t| t.cores.iter().find(|v| v.id == c.id && v.die == c.die))
-                    .map(|c| c.active)
-            } else {
-                Some(metric(p, h))
-            }
-        })
-        .collect();
+    let seconds = crate::app::WINDOWS[a.window];
+    let history = if let Some((_, core)) = core {
+        a.core_series(&core.channel, seconds)
+    } else {
+        a.series(
+            crate::trends::Signal::Part(if p == Part::Soc { Part::Cpu } else { p }),
+            seconds,
+        )
+    };
     let max = history.iter().copied().fold(1., f32::max);
     let chart = Rect::new(
         inside.x,
@@ -703,11 +722,11 @@ pub fn detail(b: &mut Buffer, r: Rect, a: &mut App, part: Part, zoom: bool) {
         &widgets::history_label(p, 0., a),
         &t,
     );
-    let plot = stretch(&history, plot_area.width as usize * 2);
+
     spark(
         b,
         plot_area,
-        &plot,
+        &history,
         max,
         widgets::tint(p, &t),
         &t,

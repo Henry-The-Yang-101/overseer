@@ -9,3 +9,4 @@ pub mod now_playing;
 pub mod ui;
 
 pub mod audio;
+mod trends;

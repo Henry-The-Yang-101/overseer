@@ -357,6 +357,14 @@ fn details(a: &App, s: &Sample) -> Vec<String> {
     lines
 }
 fn history(a: &App, s: &Sample) -> Vec<String> {
+    if !a.replay_enabled {
+        return vec![
+            "REPLAY OFF".into(),
+            "".into(),
+            "Press R in Systems to record snapshots, averages and events.".into(),
+            "Live charts keep rolling independently.".into(),
+        ];
+    }
     let span = WINDOWS[a.window] as f64;
     let mut lines = vec![
         format!(

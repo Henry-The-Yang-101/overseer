@@ -3,6 +3,7 @@ use crate::{
     app::{App, Layer, Page, Part},
     metrics::{Avail, Sample},
     motion::Motion,
+    trends::Signal,
 };
 use ratatui::{
     buffer::Buffer,
@@ -63,7 +64,19 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, size: SizeClass) {
         let inner = frame(b, fabric, &title, subtitle, false, &t);
         gpu(b, inner, a, &s);
         let donut_inner = frame(b, donut, "VISUAL", "", false, &t);
-        super::donut::draw(b, donut_inner, a);
+        if donut_inner.height < 6 {
+            let label = avail(&s.gpu, |v| percent(*v));
+            text(
+                b,
+                donut_inner,
+                donut_inner.width.saturating_sub(label.len() as u16) / 2,
+                donut_inner.height / 2,
+                label,
+                t.gpu,
+            );
+        } else {
+            super::donut::draw(b, donut_inner, a);
+        }
         (inner, fabric)
     } else {
         let mut inner = frame(b, main, &title, subtitle, false, &t);
@@ -320,6 +333,7 @@ fn memory(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
     }
     let mh = r.height.saturating_sub(7).max(2);
     let matrix = Rect::new(r.x, r.y + 1, r.width, mh + 3);
+    let (banks, w, h) = widgets::memory_layout(r.width, mh);
     line(
         b,
         r,
@@ -329,19 +343,14 @@ fn memory(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
             bytes(s.memory_used, &a.cfg.units),
             bytes(s.machine.memory, &a.cfg.units),
             bytes(
-                s.machine.memory / (r.width as u64 * mh as u64).max(1),
+                s.machine.memory / (banks as u64 * w as u64 * h as u64).max(1),
                 &a.cfg.units
             )
         ),
         t.memory,
     );
     widgets::content(b, matrix, Part::Memory, s, a);
-    let data: Vec<_> = a
-        .history
-        .iter()
-        .filter(|h| h.at <= s.at && h.at >= s.at - 300.)
-        .map(|h| h.memory_ratio())
-        .collect();
+    let data = a.series(Signal::Part(Part::Memory), 300);
     let y = r.height.saturating_sub(2);
     text(b, r, 0, y, "USED 5m", t.muted);
     spark(
@@ -438,7 +447,28 @@ fn energy(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
     );
     if system {
         text(b, r, 0, 2, "┃", t.battery);
-        text(b, r, 0, 3, "└━━━━ SYSTEM ━━━━━┳", t.accent);
+        text(b, r, 0, 3, "└━━━━ SYSTEM ━━━━━┫", t.accent);
+        if let Some(pack) = s.battery.value()
+            && pack.ac
+            && r.height > 9
+        {
+            text(b, r, 0, 3, "├", t.battery);
+            for y in 4..7 {
+                text(b, r, 0, y, "│", t.battery);
+            }
+            text(
+                b,
+                r,
+                0,
+                7,
+                format!(
+                    "╰─ {} {:.0}%",
+                    if pack.charging { "↓ PACK" } else { "PACK" },
+                    pack.percent
+                ),
+                t.battery,
+            );
+        }
         text(b, r, 6, 4, watts(&s.system_power), t.bright);
         for y in 4..=8.min(r.height - 1) {
             text(b, r, 18, y, "┃", t.wire);
@@ -472,7 +502,30 @@ fn energy(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
             for x in 19..branch_x.saturating_sub(1) {
                 text(b, r, x, y, "─", t.wire);
             }
-            text(b, r, 18, y, if i == 3 { "┗" } else { "┣" }, colors[i]);
+            text(
+                b,
+                r,
+                18,
+                y,
+                match i {
+                    0 => "┏",
+                    3 => "┗",
+                    _ => "┣",
+                },
+                colors[i],
+            );
+            if let Some(v) = vals[i] {
+                pulses(
+                    b,
+                    row(r, y, 1),
+                    19,
+                    branch_x.saturating_sub(20),
+                    a,
+                    (v / scale) as f64,
+                    colors[i],
+                    false,
+                );
+            }
         }
         text(b, r, branch_x, y, labels[i], colors[i]);
         text(
@@ -522,24 +575,61 @@ fn energy(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
             t.muted,
         );
     }
-    if r.height > 12 {
-        text(b, r, 0, r.height - 3, "THERMAL 15m", t.muted);
-        let history: Vec<_> = a
-            .history
-            .iter()
-            .filter(|h| h.at <= s.at && h.at >= s.at - 900.)
-            .collect();
-        let w = r.width.saturating_sub(14) as usize;
-        for i in 0..w {
-            if let Some(sample) = history.get(i * history.len() / w.max(1)) {
-                let c = match sample.thermal.value().map(String::as_str) {
-                    Some("NOMINAL") => t.ok,
-                    Some("FAIR") => t.warn,
-                    Some("SERIOUS" | "CRITICAL") => t.crit,
-                    _ => t.wire,
-                };
-                text(b, r, 14 + i as u16, r.height - 3, "━", c);
+    if r.height >= 14 {
+        let y = if a.preview_proc().is_some() { 12 } else { 11 };
+        let charts = row(r, y, r.height.saturating_sub(y + 2));
+        let power = charts.height >= 9;
+        let height = if power {
+            charts.height / 2
+        } else {
+            charts.height
+        };
+        for (index, (signal, label, color, readout)) in [
+            (
+                Signal::Part(Part::Thermal),
+                "CPU · 15m",
+                t.heat(s.cpu_temp.value().copied().unwrap_or(40.)),
+                temp(&s.cpu_temp, &a.cfg.units),
+            ),
+            (
+                Signal::System,
+                "SYS · 15m",
+                t.accent,
+                watts(&s.system_power),
+            ),
+        ]
+        .into_iter()
+        .take(if power { 2 } else { 1 })
+        .enumerate()
+        {
+            let area = row(charts, index as u16 * height, height);
+            let history = a.series(signal, 900);
+            line(b, area, 0, label, t.muted);
+            if height > 1 {
+                line(b, area, 1, readout, color);
             }
+            let plot = Rect::new(
+                area.x + 13,
+                area.y,
+                area.width.saturating_sub(13),
+                height.saturating_sub(u16::from(power)),
+            );
+            let max = history.iter().copied().fold(1., f32::max);
+            let min = if index == 0 {
+                (history.iter().copied().fold(max, f32::min) - 3.).max(0.)
+            } else {
+                0.
+            };
+            let values = history.iter().map(|v| v - min).collect::<Vec<_>>();
+            spark(
+                b,
+                plot,
+                &values,
+                max - min + 1.,
+                color,
+                t,
+                a.cfg.ui.glyphs == "ascii",
+            );
         }
     }
     line(
@@ -553,6 +643,50 @@ fn energy(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
         ),
         t.muted,
     );
+}
+/// A denser stream means higher throughput. Preserve the underlying
+/// wire between pulses, including in reduced motion and replay.
+#[allow(clippy::too_many_arguments)]
+fn pulses(
+    b: &mut Buffer,
+    r: Rect,
+    x: u16,
+    len: u16,
+    a: &App,
+    load: f64,
+    color: Color,
+    reverse: bool,
+) {
+    if load <= 0. || len == 0 {
+        return;
+    }
+    let phase = if a.motion == Motion::Full {
+        a.anim.phases.get("power").copied().unwrap_or(0.)
+    } else {
+        0.
+    };
+    let gap = 21. - load.clamp(0., 1.) as f32 * 15.;
+    for i in 0..len {
+        let pos = if reverse { len - 1 - i } else { i };
+        let tail = (phase - pos as f32).rem_euclid(gap);
+        if tail < 4. {
+            text(
+                b,
+                r,
+                x + i,
+                0,
+                if tail < 1. {
+                    if reverse { "◂" } else { "▸" }
+                } else {
+                    "─"
+                },
+                blend(color, a.theme.wire, tail / 4.),
+            );
+        }
+    }
+}
+fn traffic(v: f64) -> f64 {
+    (1. + v.max(0.) / 1024.).log2() / 16.
 }
 fn flow(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
     let network = a.page == Page::Network;
@@ -596,63 +730,46 @@ fn flow(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
                 b,
                 Rect::new(r.x, r.y + 2, r.width, r.height - 2),
                 a,
-                s,
+                &[false, true].map(|write| a.series(Signal::Io { network, write }, 300)),
                 network,
             );
         }
         return;
     }
+    let mut peak_y = 6;
     if network {
-        let interfaces: Vec<_> = s
+        let mut interfaces: Vec<_> = s
             .interfaces
             .iter()
-            .filter(|f| a.cfg.systems.show_loopback || !f.name.starts_with("lo"))
-            .take(3)
+            .filter(|v| a.cfg.systems.show_loopback || !v.name.starts_with("lo"))
+            .filter(|v| v.read + v.write > 0. || v.name == f.name)
             .collect();
-        for (i, f) in interfaces.iter().enumerate() {
-            let y = i as u16 * 2;
-            text(b, r, 0, y, truncate(&f.name, 8), color);
-            text(
-                b,
-                r,
-                9,
-                y,
-                if f.read + f.write > 0. { "◂" } else { "·" },
-                color,
-            );
-            let len = (r.width / 2).saturating_sub(17);
-            for x in 0..len {
-                let phase = if a.motion == Motion::Full {
-                    a.anim.phases.get("power").copied().unwrap_or(0.) as u16
-                } else {
-                    0
-                };
+        if interfaces.is_empty() {
+            interfaces.push(f);
+        }
+        peak_y = (interfaces.len().min(3) * 2) as u16;
+        for (i, v) in interfaces.into_iter().take(3).enumerate() {
+            let len = r.width.saturating_sub(45);
+            for (lane, amount) in [v.read, v.write].into_iter().enumerate() {
+                let rx = lane == 0;
+                let y = i as u16 * 2 + lane as u16;
+                let tint = if rx { color } else { t.accent };
+                if rx {
+                    text(b, r, 0, y, truncate(&v.name, 8), t.text);
+                }
+                text(b, r, 10, y, if rx { "RX" } else { "TX" }, tint);
+                text(b, r, 14, y, "─".repeat(len as usize), t.wire);
+                pulses(b, row(r, y, 1), 14, len, a, traffic(amount), tint, !rx);
+                text(b, r, 15 + len, y, rate(amount, &a.cfg.units, true), tint);
                 text(
                     b,
                     r,
-                    11 + x,
+                    32 + len,
                     y,
-                    if f.read + f.write > 0. && (x + phase).is_multiple_of(9) {
-                        "•"
-                    } else {
-                        "─"
-                    },
-                    if f.read + f.write > 0. { color } else { t.wire },
+                    if rx { "╮ NIC" } else { "╯ SoC" },
+                    t.muted,
                 );
             }
-            text(b, r, 12 + len, y, "┤ NIC ├─ SoC", t.muted);
-            text(
-                b,
-                r,
-                r.width / 2 + 12,
-                y,
-                format!(
-                    "↓ {}  ↑ {}",
-                    rate(f.read, &a.cfg.units, true),
-                    rate(f.write, &a.cfg.units, true)
-                ),
-                t.text,
-            );
         }
     } else {
         line(
@@ -670,8 +787,29 @@ fn flow(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
         for i in 0..planes {
             let rr = Rect::new(r.x + i * 18, r.y + 1, 16, 4);
             let rr = frame(b, rr, &format!("NAND {:02}", i + 1), "", false, t);
-            line(b, rr, 0, "▥ ▥ ▥ ▥ ▥ ▥", color);
-            line(b, rr, 1, "╵ ╵ ╵ ╵ ╵ ╵", t.wire);
+            let phase = if a.motion == Motion::Full {
+                a.anim.phases.get("power").copied().unwrap_or(0.)
+            } else {
+                0.
+            };
+            for (y, (amount, c)) in [(f.read, color), (f.write, t.accent)]
+                .into_iter()
+                .enumerate()
+            {
+                for slot in 0..6 {
+                    let index = (i * 6 + slot) as f32;
+                    let age = (phase * 1.6 + if y == 0 { -index } else { index }).rem_euclid(11.);
+                    let glow = (traffic(amount) * 1.6 - age as f64 / 6.).clamp(0., 1.) as f32;
+                    text(
+                        b,
+                        rr,
+                        slot * 2,
+                        y as u16,
+                        if glow > 0.52 { "▣" } else { "▥" },
+                        blend(t.wire, c, glow),
+                    );
+                }
+            }
         }
         line(
             b,
@@ -684,24 +822,14 @@ fn flow(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
             t.muted,
         );
     }
-    let prior: Vec<_> = a
-        .history
-        .iter()
-        .filter(|h| h.at <= s.at && h.at >= s.at - 300.)
-        .filter_map(|h| {
-            if network {
-                h.network.value()
-            } else {
-                h.disk.value()
-            }
-        })
-        .collect();
-    let read_peak = prior.iter().map(|f| f.read).fold(0., f64::max);
-    let write_peak = prior.iter().map(|f| f.write).fold(0., f64::max);
+    let rates = [false, true].map(|write| a.series(Signal::Io { network, write }, 300));
+    let [read_peak, write_peak] = rates
+        .each_ref()
+        .map(|v| v.iter().copied().fold(0., f32::max) as f64);
     line(
         b,
         r,
-        6,
+        peak_y,
         format!(
             "PEAK {} {}  /  {} {}",
             if network { "↓" } else { "READ" },
@@ -711,9 +839,15 @@ fn flow(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
         ),
         t.muted,
     );
-    let ch = r.height.saturating_sub(8);
+    let ch = r.height.saturating_sub(peak_y + 2);
     if ch >= 3 {
-        butterfly(b, Rect::new(r.x, r.y + 7, r.width, ch), a, s, network);
+        butterfly(
+            b,
+            Rect::new(r.x, r.y + peak_y + 1, r.width, ch),
+            a,
+            &rates,
+            network,
+        );
     }
     line(
         b,
@@ -734,25 +868,13 @@ fn flow(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
         t.muted,
     );
 }
-fn butterfly(b: &mut Buffer, r: Rect, a: &App, s: &Sample, network: bool) {
+fn butterfly(b: &mut Buffer, r: Rect, a: &App, data: &[Vec<f32>; 2], network: bool) {
     let t = &a.theme;
     let color = if network { t.net } else { t.disk };
-    let data: Vec<_> = a
-        .history
-        .iter()
-        .filter(|h| h.at <= s.at && h.at >= s.at - 300.)
-        .filter_map(|h| {
-            if network {
-                h.network.value()
-            } else {
-                h.disk.value()
-            }
-        })
-        .collect();
-    if data.is_empty() || r.height < 2 {
+    if r.height < 2 || data.iter().all(Vec::is_empty) {
         return;
     }
-    let peak = data.iter().map(|v| v.read.max(v.write)).fold(1., f64::max);
+    let peak = data.iter().flatten().copied().fold(1., f32::max) as f64;
     let upper = format!(
         "{} {}",
         if network { "DOWN ▲" } else { "READ ▲" },
@@ -770,19 +892,27 @@ fn butterfly(b: &mut Buffer, r: Rect, a: &App, s: &Sample, network: bool) {
     let mut g = BrailleGrid::new(chart.width, chart.height);
     let mid = (chart.height as f32 * 4. - 1.) / 2.;
     g.line((0., mid), ((chart.width * 2) as f32 - 1., mid), t.wire);
-    for x in 0..chart.width as usize * 2 {
-        let i = x * data.len() / (chart.width as usize * 2).max(1);
-        let f = data[i];
-        g.line(
-            (x as f32, mid),
-            (x as f32, mid - f.read as f32 / peak as f32 * (mid - 1.)),
-            color,
-        );
-        g.line(
-            (x as f32, mid),
-            (x as f32, mid + f.write as f32 / peak as f32 * (mid - 1.)),
-            blend(color, t.muted, 0.45),
-        );
+    for (lane, values) in data.iter().enumerate() {
+        let tint = if lane == 0 { color } else { t.accent };
+        let sign = if lane == 0 { -1. } else { 1. };
+        let mut prev = None;
+        for (i, v) in stretch(values, chart.width as usize * 2)
+            .into_iter()
+            .enumerate()
+        {
+            if !v.is_finite() {
+                prev = None;
+                continue;
+            }
+            let x = i as f32;
+            let y = mid + sign * v / peak as f32 * (mid - 1.);
+            let tip = (x, y);
+            if (mid - y).abs() > 1. {
+                g.line((x, mid + sign), (x, y - sign), blend(t.panel, tint, 0.34));
+            }
+            g.line(prev.unwrap_or(tip), tip, tint);
+            prev = Some(tip);
+        }
     }
     g.flush(chart, b, a.cfg.ui.glyphs == "ascii");
     if r.height > 2 {
@@ -794,7 +924,8 @@ fn gpu(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
     if r.is_empty() {
         return;
     }
-    let reserve = if r.height > 8 { 5 } else { 2 };
+    let extra = r.height.saturating_sub(14) / 3;
+    let reserve = if r.height > 8 { 5 + extra } else { 2 };
     gpu_fabric(
         b,
         Rect::new(r.x, r.y, r.width, r.height.saturating_sub(reserve)),
@@ -802,21 +933,16 @@ fn gpu(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
         s,
     );
     if r.height >= 3 {
-        let data: Vec<_> = a
-            .history
-            .iter()
-            .filter(|h| h.at <= s.at && h.at >= s.at - 300.)
-            .filter_map(|h| h.gpu.value().copied())
-            .collect();
+        let data = a.series(Signal::Part(Part::Gpu), 300);
         let y = if r.height > 8 {
-            r.height - 4
+            r.height - 4 - extra
         } else {
             r.height - 2
         };
         text(b, r, 0, y, "UTIL 5m", a.theme.muted);
         spark(
             b,
-            Rect::new(r.x + 9, r.y + y, r.width.saturating_sub(9), 1),
+            Rect::new(r.x + 9, r.y + y, r.width.saturating_sub(9), 1 + extra),
             &data,
             1.,
             a.theme.gpu,
@@ -856,41 +982,7 @@ fn gpu_fabric(b: &mut Buffer, r: Rect, a: &App, s: &Sample) {
     let footer = u16::from(r.height >= 5);
     let art = Rect::new(r.x, r.y, r.width, r.height.saturating_sub(footer));
     if let Some(value) = s.gpu.value() {
-        let value = value.clamp(0., 1.);
-        let phase = if a.motion == Motion::Full {
-            a.anim.phases.get("gpu").copied().unwrap_or(0.)
-        } else {
-            0.
-        };
-        let visual = if a.motion == Motion::Full && a.cursor.is_none() {
-            a.anim.gpu.pos.clamp(0., 1.)
-        } else {
-            value
-        };
-        let ranks = widgets::tile_ranks(art.width as usize * art.height as usize);
-        let lit = (visual * ranks.len() as f32).round() as usize;
-        for y in 0..art.height {
-            for x in 0..art.width {
-                let on = ranks[y as usize * art.width as usize + x as usize] < lit;
-                let glyph = if on {
-                    if (phase - (x + y) as f32 / 12.).sin() > 0.3 {
-                        "█"
-                    } else {
-                        "▓"
-                    }
-                } else {
-                    "·"
-                };
-                text(
-                    b,
-                    art,
-                    x,
-                    y,
-                    glyph,
-                    if on { a.theme.gpu } else { a.theme.wire },
-                );
-            }
-        }
+        widgets::shader_banks(b, art, a, *value);
     } else if art.height > 0 {
         line(b, art, art.height / 2, s.gpu.label(), a.theme.muted);
     }
