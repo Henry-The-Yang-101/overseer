@@ -241,7 +241,7 @@ fn visualizer(b: &mut Buffer, r: Rect, a: &App, muted: bool) {
             .map(|(_, sample)| *sample)
             .or_else(|| Stereo::measure(&crate::ui::audio::frame(a)))
     };
-    let energy = sample.unwrap_or_default().levels;
+    let signal = sample.unwrap_or_default();
     // Leave the meters a dedicated row if they would meet the speaker rim.
     let inset = u16::from(r.width < 38 && r.height >= 5);
     let stage = row(r, inset, r.height - inset);
@@ -256,7 +256,7 @@ fn visualizer(b: &mut Buffer, r: Rect, a: &App, muted: bool) {
         cy,
         aspect,
         radius,
-        energy,
+        energy: signal.levels,
     };
     let ascii = a.cfg.ui.glyphs == "ascii";
     let mut grid = BrailleGrid::new(stage.width, stage.height);
@@ -266,7 +266,7 @@ fn visualizer(b: &mut Buffer, r: Rect, a: &App, muted: bool) {
         scene.waves(&mut grid, a);
     }
     grid.flush(stage, b, ascii);
-    scene.speaker(b, stage, a);
+    scene.speaker(b, stage, a, signal.drive);
     if let Some(stereo) = sample {
         if r.height >= 5 {
             let label = |v: f32| {

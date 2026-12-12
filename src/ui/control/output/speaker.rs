@@ -1,6 +1,6 @@
 //! A tilted speaker, shaded by intersecting each sample ray with the driver's
 //! surfaces of revolution. Local +Z points out of the speaker, screen +Y down.
-use super::{App, Buffer, Color, Rect, Scene, TAU};
+use super::{App, Buffer, Color, Rect, Scene};
 use crate::{
     control::models::V,
     motion::Motion,
@@ -142,28 +142,14 @@ impl Driver {
 }
 
 impl Scene<'_> {
-    fn excursion(&self, a: &App) -> f32 {
-        // Slow the vibration to a visible rate. The envelope controls its
-        // amplitude and a sudden level change pushes the suspension off centre.
-        let mean = |[l, r]: [f32; 2]| (l + r) * 0.5;
-        let level = mean(self.energy);
-        if level == 0. || a.motion != Motion::Full {
-            return 0.;
-        }
-        let trail = &a.meter.trail;
-        let previous = trail.back().and_then(|(now, _)| {
-            trail
-                .iter()
-                .rev()
-                .find(|(t, _)| now.duration_since(*t).as_secs_f32() >= 0.15)
-        });
-        let attack = previous.map_or(0., |(_, old)| level - mean(old.levels));
-        let vibration = (self.time * TAU * 3.8 + 2. * level).sin();
-        (level.sqrt() * (0.04 + 0.24 * vibration) + 0.40 * attack).clamp(-0.23, 0.30)
-    }
-
-    pub(super) fn speaker(&self, b: &mut Buffer, r: Rect, a: &App) {
-        let driver = Driver::new(self, self.excursion(a));
+    pub(super) fn speaker(&self, b: &mut Buffer, r: Rect, a: &App, drive: f32) {
+        // Soft-limit loud hits to keep the diaphragm inside the surround.
+        let travel = if a.motion == Motion::Full {
+            (drive * 5.).tanh() * if drive < 0. { 0.23 } else { 0.30 }
+        } else {
+            0.
+        };
+        let driver = Driver::new(self, travel);
         let finish = if a.cfg.ui.glyphs == "ascii" {
             Finish::Hybrid
         } else {

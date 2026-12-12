@@ -26,6 +26,7 @@ struct Bar {
 pub(crate) struct Stereo {
     pub levels: [f32; 2],
     pub peaks: [f32; 2],
+    pub drive: f32,
 }
 
 impl Stereo {
@@ -33,16 +34,29 @@ impl Stereo {
         let [left, right, ..] = frame.channels.as_slice() else {
             return None;
         };
+        // Keep the sign of the strongest transient. Mix in the latest sample
+        // so sustained tones can move the cone between peaks.
+        let channels = [left, right];
+        let peaks = channels.map(|samples| {
+            samples
+                .iter()
+                .copied()
+                .max_by(|a, b| a.abs().total_cmp(&b.abs()))
+                .unwrap_or_default()
+        });
+        let side = usize::from(peaks[1].abs() > peaks[0].abs());
+        let latest = channels[side].last().copied().unwrap_or_default();
         Some(Self {
             levels: [frame.level(0), frame.level(1)],
-            peaks: [left, right].map(|samples| samples.iter().map(|v| v.abs()).fold(0., f32::max)),
+            peaks: peaks.map(f32::abs),
+            drive: (2. * peaks[side] + latest) / 3.,
         })
     }
 }
 
 impl Meter {
     // The output visualizer draws the last second and a half of stereo energy.
-    // Store only smoothed levels, independent of the terminal frame rate.
+    // Smooth the waves and meters independently, leaving the cone drive raw.
     pub fn push(&mut self, frame: &Frame) {
         self.levels.get_mut().clear();
         let Some(mut stereo) = Stereo::measure(frame) else {
@@ -348,4 +362,26 @@ pub fn bars(b: &mut Buffer, r: Rect, p: Part, a: &App, left: bool, frame: &Frame
             );
         }
     }
+}
+
+#[test]
+fn cone_returns_to_rest_while_meters_still_hold_the_hit() {
+    let mut meter = Meter::default();
+    let mut frame = Frame {
+        channels: vec![vec![0.25, 0.], vec![-0.75, 0.]],
+        ..Frame::default()
+    };
+    meter.push(&frame);
+    let (time, hit) = meter.trail.back_mut().unwrap();
+    assert!(hit.drive < 0.);
+    assert_eq!(hit.peaks, [0.25, 0.75]);
+
+    *time -= std::time::Duration::from_millis(33);
+    for channel in &mut frame.channels {
+        channel.fill(0.);
+    }
+    meter.push(&frame);
+    let (_, quiet) = meter.trail.back().unwrap();
+    assert_eq!(quiet.drive, 0.);
+    assert!(quiet.levels[1] > 0. && quiet.peaks[1] > 0.);
 }
