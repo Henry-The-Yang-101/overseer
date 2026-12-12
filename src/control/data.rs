@@ -45,10 +45,14 @@ impl Tab {
     pub fn hints(self) -> &'static str {
         match self {
             Self::Wifi => "s speed test / cancel   Tab tabs   ? help",
-            Self::Bluetooth => "↑↓ devices   Tab tabs   r refresh   ? help",
+            Self::Bluetooth => {
+                "↑↓ device   drag/[] orbit   0 auto   b style   x case   Tab tabs   r refresh"
+            }
             Self::Display => "↑↓ displays   Tab tabs   r refresh   ? help",
             Self::Sound => "↑↓ device   i/o input/output   Enter select   ± volume   m mute",
-            Self::NowPlaying => "↑↓ players   j prev   k play/pause   l next   ←→ seek   Tab tabs",
+            Self::NowPlaying => {
+                "↑↓ players   j prev   k play/pause   l next   ←→ seek   b art   Tab tabs"
+            }
         }
     }
 }

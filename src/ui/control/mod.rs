@@ -1,4 +1,4 @@
-mod model;
+pub(crate) mod model;
 use super::{
     SizeClass,
     kit::*,
@@ -115,7 +115,7 @@ pub fn status(b: &mut Buffer, r: Rect, a: &App) {
         || "acquiring".into(),
         |t| format!("sample {}s ago", t.elapsed().as_secs()),
     );
-    let message = if let Some(message) = &c.message {
+    let mut message = if let Some(message) = &c.message {
         message.clone()
     } else if let Some(error) = &c.errors[c.tab.index()] {
         format!("Unavailable · {error} · {age}")
@@ -136,6 +136,14 @@ pub fn status(b: &mut Buffer, r: Rect, a: &App) {
             }
         )
     };
+    if c.tab == Tab::Bluetooth && c.message.is_none() && c.errors[c.tab.index()].is_none() {
+        message.push_str("   ·   ");
+        message.push_str(if a.cfg.ui.glyphs == "ascii" {
+            "ASCII"
+        } else {
+            c.portrait.finish.name()
+        });
+    }
     line(
         b,
         r,
@@ -176,7 +184,16 @@ fn wifi(b: &mut Buffer, r: Rect, a: &mut App) {
         let radius = (canvas.width as f32 * 0.82).min(canvas.height as f32 * 3.8);
         for ring in 1..=5 {
             let rr = radius * ring as f32 / 5.;
-            let pulse = ((time * 0.6 - ring as f32 / 5.).sin() * 0.5 + 0.5) * 0.3;
+            let age = if a.demo.is_some() {
+                time.fract()
+            } else {
+                c.ping_received.map_or(2., |p| p.elapsed().as_secs_f32())
+            };
+            let pulse = if a.motion == Motion::Full {
+                (1. - (age * 6. - ring as f32).abs()).max(0.) * 0.45
+            } else {
+                0.
+            };
             let color = if w.connected && ring as f32 / 5. <= strength + 0.15 {
                 blend(t.wire, t.accent, 0.55 + pulse)
             } else {
@@ -479,7 +496,13 @@ fn bluetooth(b: &mut Buffer, r: Rect, a: &mut App) {
         line(b, rr, 1, "Loading devices…", t.muted);
         return;
     };
-    let metadata_h = if stage.height >= 22 { 9 } else { 5 };
+    let metadata_h = if stage.height >= 32 && stage.width < 88 {
+        8
+    } else if stage.height >= 22 {
+        5
+    } else {
+        0
+    };
     let scene = row(stage, 0, stage.height.saturating_sub(metadata_h));
     let view = frame(
         b,
@@ -494,40 +517,31 @@ fn bluetooth(b: &mut Buffer, r: Rect, a: &mut App) {
         &t,
     );
     let key = device.model();
+    let case = key == "airpods-pro";
     let render = row(
         view,
         0,
-        view.height
-            .saturating_sub(if key == "airpods-pro" { 2 } else { 1 }),
+        view.height.saturating_sub(if case { 2 } else { 1 }),
     );
+    a.control.portrait.area = Rect::default();
     // Demos can change selection without ever starting background hardware work.
     if a.demo.is_some() {
         a.control.prepare_demo_model();
     }
     if let Some(mesh) = &a.control.model {
-        let animated = device.connected && a.motion == Motion::Full;
-        let elapsed = a.control.device_since.elapsed().as_secs_f32();
-        let opening = if animated {
-            (elapsed / 1.6).clamp(0., 1.)
-        } else {
-            1.
-        };
-        let opening = 1. - (1. - opening).powi(3);
-        let angle = if animated {
-            0.35 + (elapsed - 1.6).max(0.) * 0.28
-        } else {
-            0.35
-        };
-        model::draw(
+        a.control.portrait.draw(
             b,
             render,
-            mesh,
-            angle,
-            opening,
-            device.connected,
-            a.cell_aspect,
-            key,
-            &t,
+            model::Portrait {
+                mesh,
+                key,
+                elapsed: a.control.device_since.elapsed().as_secs_f32(),
+                moving: a.motion == Motion::Full,
+                connected: device.connected,
+                aspect: a.cell_aspect,
+                theme: &t,
+                ascii: a.cfg.ui.glyphs == "ascii",
+            },
         );
         line(
             b,
@@ -549,19 +563,42 @@ fn bluetooth(b: &mut Buffer, r: Rect, a: &mut App) {
             t.muted,
         );
     }
-    if key == "airpods-pro" {
-        line(
-            b,
-            view,
-            view.height.saturating_sub(2),
-            format!(
-                "L {}     CASE {}     R {}",
-                battery(device.left),
-                battery(device.case),
-                battery(device.right)
-            ),
-            if device.connected { t.cpu } else { t.muted },
-        );
+    if case {
+        let y = view.height.saturating_sub(2);
+        let tint = if device.connected { t.cpu } else { t.muted };
+        let side = render.width >= 86 && render.height >= 15;
+        for (i, (label, v)) in [
+            ("L", device.left),
+            ("CASE", device.case),
+            ("R", device.right),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let caption = format!("{label} {}", battery(v));
+            let x = (view.width * (2 * i as u16 + 1) / 6).saturating_sub(caption.len() as u16 / 2);
+            if side && i != 1 {
+                let x = if i == 0 { 1 } else { view.width - 12 };
+                let y = render.height / 3;
+                text(
+                    b,
+                    view,
+                    x,
+                    y,
+                    if i == 0 {
+                        format!("{caption} ──╴")
+                    } else {
+                        format!("╶── {caption}")
+                    },
+                    tint,
+                );
+            } else {
+                text(b, view, x, y, caption, tint);
+            }
+        }
+    }
+    if metadata_h == 0 {
+        return;
     }
     let details = frame(
         b,
@@ -575,60 +612,48 @@ fn bluetooth(b: &mut Buffer, r: Rect, a: &mut App) {
         false,
         &t,
     );
-    field(
-        b,
-        details,
-        0,
-        "Battery",
-        if key == "airpods-pro" {
-            format!(
-                "L {} · R {} · case {}",
-                battery(device.left),
-                battery(device.right),
-                battery(device.case)
-            )
-        } else {
-            battery(device.battery)
-        },
-        &t,
-    );
-    field(
-        b,
-        details,
-        1,
-        "Firmware",
-        device.firmware.as_deref().unwrap_or("Not reported"),
-        &t,
-    );
-    field(b, details, 2, "Address", &device.id, &t);
-    field(
-        b,
-        details,
-        3,
-        "Identity",
-        format!(
-            "{} · {}",
-            device.vendor.as_deref().unwrap_or("—"),
-            device.product.as_deref().unwrap_or("—")
+    let fields = [
+        ("Battery", battery(device.battery)),
+        (
+            "Firmware",
+            device.firmware.unwrap_or_else(|| "Not reported".into()),
         ),
-        &t,
-    );
-    field(
-        b,
-        details,
-        4,
-        "Signal",
-        value(device.rssi, |v| format!("{v} dBm · OS cache")),
-        &t,
-    );
-    field(
-        b,
-        details,
-        5,
-        "Services",
-        device.services.as_deref().unwrap_or("Not reported"),
-        &t,
-    );
+        ("Address", device.id),
+        (
+            "Identity",
+            format!(
+                "{} · {}",
+                device.vendor.as_deref().unwrap_or("—"),
+                device.product.as_deref().unwrap_or("—")
+            ),
+        ),
+        (
+            "Signal",
+            value(device.rssi, |v| format!("{v} dBm · OS cache")),
+        ),
+        (
+            "Services",
+            device.services.unwrap_or_else(|| "Not reported".into()),
+        ),
+    ];
+    let columns = if details.width >= 82 { 2 } else { 1 };
+    let width = details.width / columns;
+    for (i, (label, v)) in fields.into_iter().skip(usize::from(case)).enumerate() {
+        let slot = Rect::new(
+            details.x + (i as u16 % columns) * width,
+            details.y,
+            width.saturating_sub(1),
+            details.height,
+        );
+        field(
+            b,
+            slot,
+            i as u16 / columns,
+            label,
+            truncate(&v, width.saturating_sub(12) as usize),
+            &t,
+        );
+    }
 }
 fn battery(v: Option<u8>) -> String {
     value(v, |v| format!("{v}%"))
@@ -685,18 +710,28 @@ fn display(b: &mut Buffer, r: Rect, a: &mut App) {
             &t,
         );
         let strength = d.brightness.unwrap_or(0.6);
+        if !d.builtin && w >= 10 && rr.bottom() + 1 < plot.bottom() {
+            let x = rr.x + w / 2;
+            b.set_string(x, rr.bottom(), "│", Style::new().fg(t.wire));
+            b.set_string(x - 3, rr.bottom() + 1, "───┴───", Style::new().fg(t.wire));
+        }
         for yy in 0..v.height {
             for xx in 0..v.width {
-                let wave =
-                    (xx as f32 * 0.22 + yy as f32 * 0.5 - time * 0.6 + i as f32).sin() * 0.5 + 0.5;
-                if (xx + yy * 2) % 4 == 0 {
+                let u = (xx as f32 + yy as f32 * 0.95) / (v.width + v.height) as f32;
+                let dist = (u - (time * 0.11 + 0.47).fract() * 1.6 + 0.3).abs();
+                let glint = if i == a.control.display_index {
+                    (1. - dist * 15.).max(0.)
+                } else {
+                    0.
+                };
+                if glint > 0.01 || (xx % 4 == 0 && yy % 2 == 0) {
                     text(
                         b,
                         v,
                         xx,
                         yy,
-                        if wave > 0.72 { "╱" } else { "·" },
-                        blend(t.substrate, t.accent, wave * (0.18 + strength * 0.4)),
+                        if glint > 0.01 { "╱" } else { "·" },
+                        blend(t.substrate, t.accent, glint * strength * 0.6),
                     );
                 }
             }
@@ -900,12 +935,8 @@ fn sound(b: &mut Buffer, r: Rect, a: &mut App) {
             0,
             1,
             format!(
-                "{} · {} ch · {} kHz",
-                if selected {
-                    "● default"
-                } else {
-                    "○ available"
-                },
+                "{}  {}ch  {}kHz",
+                if selected { "● default" } else { "○ idle" },
                 if a.control.input { d.inputs } else { d.outputs },
                 value(d.sample_rate, |s| format!("{:.0}", s / 1000.))
             ),
@@ -954,22 +985,49 @@ fn sound(b: &mut Buffer, r: Rect, a: &mut App) {
     }
     grid.line((cx - radius, cy), (cx + radius, cy), t.wire);
     grid.line((cx, cy - radius), (cx, cy + radius), t.wire);
-    if audio.channels.len() >= 2 {
-        let left = &audio.channels[0];
-        let right = &audio.channels[1];
+    let mut draw_trace = |frame: &crate::audio::Frame, opacity: f32| {
+        let [left, right, ..] = frame.channels.as_slice() else {
+            return;
+        };
         let mut prev = None;
-        for (i, (&l, &rr)) in left.iter().zip(right).enumerate() {
+        for (i, (&l, &r)) in left.iter().zip(right).enumerate() {
             let p = (
                 cx + (l * 4.).clamp(-1., 1.) * radius,
-                cy - (rr * 4.).clamp(-1., 1.) * radius,
+                cy - (r * 4.).clamp(-1., 1.) * radius,
             );
             if let Some(old) = prev {
-                grid.line(old, p, blend(t.wire, t.cpu, 0.35 + i as f32 / 64. * 0.65));
+                grid.line(
+                    old,
+                    p,
+                    blend(
+                        t.panel,
+                        t.cpu,
+                        opacity * (0.56 + 0.44 * i as f32 / left.len() as f32),
+                    ),
+                );
             }
             prev = Some(p);
         }
+    };
+    for (time, frame) in &a.meter.trail {
+        let age = time.elapsed().as_secs_f32() / 0.145;
+        if age < 1. {
+            draw_trace(frame, (1. - age) * 0.62);
+        }
     }
+    draw_trace(&audio, 1.);
     grid.flush(visual, b, a.cfg.ui.glyphs == "ascii");
+    if visual.height >= 6 {
+        text(
+            b,
+            visual,
+            ((cx + radius) / 2.) as u16 + 1,
+            visual.height / 2,
+            "L",
+            t.muted,
+        );
+        text(b, visual, visual.width / 2 + 1, 0, "R", t.muted);
+    }
     if audio.channels.is_empty() {
         line(
             b,
@@ -1066,6 +1124,36 @@ fn album(b: &mut Buffer, r: Rect, image: Option<&image::RgbImage>, a: &App) {
                 height,
             )
         };
+        if a.control.artwork_blocks && a.cfg.ui.glyphs != "ascii" {
+            // Sample the whole source footprint, including both edges of a wide cover.
+            let sample = |x: u16, y: u16| {
+                let w = rect.width as u32;
+                let h = rect.height as u32 * 2;
+                let xs = x as u32 * image.width() / w;
+                let ys = y as u32 * image.height() / h;
+                let mut sum = [0u32; 3];
+                let mut n = 0;
+                for yy in ys..(((y as u32 + 1) * image.height() / h).max(ys + 1)) {
+                    for xx in xs..(((x as u32 + 1) * image.width() / w).max(xs + 1)) {
+                        for (s, c) in sum.iter_mut().zip(image.get_pixel(xx, yy).0) {
+                            *s += c as u32;
+                        }
+                        n += 1;
+                    }
+                }
+                let [r, g, b] = sum.map(|v| (v / n) as u8);
+                Color::Rgb(r, g, b)
+            };
+            for y in 0..rect.height {
+                for x in 0..rect.width {
+                    b[(x + rect.x, y + rect.y)]
+                        .set_char('▀')
+                        .set_fg(sample(x, 2 * y))
+                        .set_bg(sample(x, 2 * y + 1));
+                }
+            }
+            return;
+        }
         let ramp = b" .,:;irsXA253hMHGS#9B&@";
         for y in 0..rect.height {
             for x in 0..rect.width {

@@ -77,6 +77,9 @@ pub struct ControlCenter {
     pub audio_index: usize,
     pub input: bool,
     pub device_since: Instant,
+    pub(crate) portrait: crate::ui::control::model::View,
+    pub(crate) artwork_blocks: bool,
+    pub(crate) ping_received: Option<Instant>,
     pub latency: Latency,
     pub ping_error: Option<String>,
     pub speed: Option<SpeedResult>,
@@ -123,6 +126,9 @@ impl Default for ControlCenter {
             audio_index: 0,
             input: false,
             device_since: Instant::now(),
+            portrait: Default::default(),
+            artwork_blocks: true,
+            ping_received: None,
             latency: Latency::default(),
             ping_error: None,
             speed: None,
@@ -159,9 +165,16 @@ impl Default for ControlCenter {
     }
 }
 impl ControlCenter {
+    pub fn reset_pose(&mut self) {
+        self.portrait.reset();
+        self.device_since = Instant::now();
+    }
     pub fn change_tab(&mut self, tab: Tab) {
         if tab != self.tab {
             self.tab = tab;
+            if tab == Tab::Bluetooth {
+                self.reset_pose();
+            }
             self.last_snapshot = None;
             self.message = None;
         }
@@ -198,12 +211,12 @@ impl ControlCenter {
         };
         if len > 0 {
             *index = (*index as i32 + n).rem_euclid(len as i32) as usize;
-            self.device_since = Instant::now();
+            self.reset_pose();
         }
     }
     pub fn select_device(&mut self, i: usize) {
         self.device_index = i.min(self.bluetooth.devices.len().saturating_sub(1));
-        self.device_since = Instant::now();
+        self.reset_pose();
     }
     fn current_media(&self) -> Option<&Metadata> {
         match &self.now {
@@ -421,9 +434,9 @@ impl ControlCenter {
                                 if bt
                                     .devices
                                     .get(self.device_index)
-                                    .is_some_and(|d| d.connected != *connected)
+                                    .is_some_and(|d| d.connected != *connected || d.id != *id)
                                 {
-                                    self.device_since = Instant::now();
+                                    self.reset_pose();
                                 }
                             }
                             self.bluetooth = bt;
@@ -491,6 +504,7 @@ impl ControlCenter {
                 match result {
                     Ok(ms) => {
                         self.ping_error = None;
+                        self.ping_received = ms.map(|_| Instant::now());
                         self.latency.push(Ping {
                             at: self.started.elapsed().as_secs_f64(),
                             ms,
@@ -634,6 +648,7 @@ impl ControlCenter {
             self.model_job = None;
             match result {
                 Ok(mesh) => {
+                    self.reset_pose();
                     self.model_note = mesh.source.clone();
                     self.model = Some(mesh);
                 }

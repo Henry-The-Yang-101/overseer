@@ -522,6 +522,7 @@ pub const CAFFEINATE_OPTIONS: [&str; 6] = [
 pub struct App {
     pub control: crate::control::ControlCenter,
     pub audio: crate::audio::Capture,
+    pub(crate) meter: crate::ui::audio::Meter,
     pub caffeinate: crate::caffeinate::Caffeinate,
     pub cfg: Config,
     pub screen: Screen,
@@ -647,6 +648,7 @@ impl App {
             cursor: None,
             frozen: None,
             audio: crate::audio::Capture::default(),
+            meter: Default::default(),
             caffeinate: crate::caffeinate::Caffeinate::default(),
             inspect_core: 0,
             playing: false,
@@ -914,6 +916,24 @@ impl App {
         }
         self.audio
             .update(self.cfg.teardown.audio_enabled && self.demo.is_none());
+        if self.screen == Screen::ControlCenter
+            && self.motion == Motion::Full
+            && self.cfg.teardown.audio_enabled
+            && matches!(
+                self.control.tab,
+                crate::control::Tab::Sound | crate::control::Tab::NowPlaying
+            )
+        {
+            self.meter.dt = dt.as_secs_f32().min(0.25);
+            if self.control.tab == crate::control::Tab::Sound {
+                let frame = crate::ui::audio::frame(self);
+                self.meter.push(frame);
+            } else {
+                self.meter.trail.clear();
+            }
+        } else {
+            self.meter = Default::default();
+        }
         if let Some(rx) = &self.detail_rx
             && let Ok(data) = rx.try_recv()
         {
@@ -1962,6 +1982,42 @@ impl App {
         }
         if self.screen == Screen::ControlCenter {
             use crate::control::{ControlAction as C, Tab as T};
+            match (self.control.tab, k.code) {
+                (T::Bluetooth, KeyCode::Char('b')) => {
+                    self.control.portrait.finish = self.control.portrait.finish.next();
+                    return;
+                }
+                (T::Bluetooth, KeyCode::Char('0')) => {
+                    self.control.reset_pose();
+                    return;
+                }
+                (T::Bluetooth, KeyCode::Char('[' | ']')) => {
+                    self.control.portrait.rotate(
+                        if k.code == KeyCode::Char('[') {
+                            -0.2
+                        } else {
+                            0.2
+                        },
+                        0.,
+                    );
+                    return;
+                }
+                (T::Bluetooth, KeyCode::Char('x'))
+                    if self.control.model.as_ref().is_some_and(|m| m.airpods) =>
+                {
+                    let animated = self.motion == Motion::Full
+                        && self.control.selected_device().is_some_and(|d| d.connected);
+                    self.control
+                        .portrait
+                        .toggle(self.control.device_since.elapsed().as_secs_f32(), animated);
+                    return;
+                }
+                (T::NowPlaying, KeyCode::Char('b')) => {
+                    self.control.artwork_blocks = !self.control.artwork_blocks;
+                    return;
+                }
+                _ => {}
+            }
             let action = match (self.control.tab, k.code) {
                 (T::Wifi, KeyCode::Char('s')) => Some(C::SpeedTest),
                 (_, KeyCode::Char('r')) => Some(C::Refresh),
@@ -2027,6 +2083,20 @@ impl App {
         }
         if !self.layers.is_empty() {
             return;
+        }
+        if self.screen == Screen::ControlCenter
+            && self.control.tab == crate::control::Tab::Bluetooth
+        {
+            let view = &mut self.control.portrait;
+            match m.kind {
+                MouseEventKind::Down(MouseButton::Left) if view.area.contains(p) => {
+                    view.start_drag(p);
+                    return;
+                }
+                MouseEventKind::Drag(MouseButton::Left) if view.drag(p) => return,
+                MouseEventKind::Up(_) => view.end_drag(),
+                _ => {}
+            }
         }
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => {

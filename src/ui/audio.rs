@@ -9,6 +9,47 @@ use ratatui::{
     style::Style,
     widgets::{Block, BorderType, Clear, Widget},
 };
+#[derive(Default)]
+pub(crate) struct Meter {
+    pub dt: f32,
+    pub trail: std::collections::VecDeque<(std::time::Instant, Frame)>,
+    levels: std::cell::RefCell<Vec<Bar>>,
+}
+#[derive(Default, Clone, Copy)]
+struct Bar {
+    height: f32,
+    peak: f32,
+    hold: f32,
+}
+impl Meter {
+    pub fn push(&mut self, frame: Frame) {
+        self.levels.get_mut().clear();
+        self.trail
+            .retain(|(time, _)| time.elapsed().as_millis() < 145);
+        if self
+            .trail
+            .back()
+            .is_none_or(|(time, _)| time.elapsed().as_millis() >= 16)
+        {
+            self.trail.push_back((std::time::Instant::now(), frame));
+        }
+    }
+}
+impl Bar {
+    fn step(&mut self, level: f32, dt: f32) {
+        let response = if level > self.height { 0.022 } else { 0.18 };
+        self.height += (level - self.height) * (1. - (-dt / response).exp());
+        if self.height >= self.peak {
+            self.peak = self.height;
+            self.hold = 0.16;
+        } else if self.hold > 0. {
+            self.hold -= dt;
+        } else {
+            self.peak = (self.peak - dt * 0.85).max(self.height);
+        }
+    }
+}
+
 pub fn frame(a: &App) -> Frame {
     if !a.cfg.teardown.audio_enabled || a.cursor.is_some() {
         return Frame {
@@ -84,7 +125,11 @@ pub fn histogram(b: &mut Buffer, r: Rect, a: &App, frame: &Frame) {
     let bars = usize::from(r.width.div_ceil(2));
     let ascii = a.cfg.ui.glyphs == "ascii";
     let blocks = ["", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-    for i in 0..bars {
+    let mut levels = a.meter.levels.borrow_mut();
+    if levels.len() != bars {
+        *levels = vec![Bar::default(); bars];
+    }
+    for (i, bar) in levels.iter_mut().enumerate() {
         let mut energy = 0.;
         let mut count = 0;
         for samples in &frame.channels {
@@ -98,7 +143,22 @@ pub fn histogram(b: &mut Buffer, r: Rect, a: &App, frame: &Frame) {
         }
         let level = ((energy / count as f32).sqrt() * 4.).clamp(0., 1.);
         // Give quieter audio more of the display: quarter amplitude draws a half-height bar.
-        let height = level.sqrt();
+        let mut height = level.sqrt();
+        if a.meter.dt > 0. && a.motion == crate::motion::Motion::Full {
+            bar.step(height, a.meter.dt);
+            height = bar.height;
+            let peak = (bar.peak * r.height as f32).round() as u16;
+            if peak > 0 && peak <= r.height && bar.peak > height + 1. / r.height as f32 {
+                text(
+                    b,
+                    r,
+                    (i * 2) as u16,
+                    r.height - peak,
+                    if ascii { "-" } else { "▔" },
+                    a.theme.bright,
+                );
+            }
+        }
         let eighths = (height * f32::from(r.height) * 8.).round() as u32;
         for y in 0..eighths.div_ceil(8) {
             let block = if ascii {
@@ -112,7 +172,11 @@ pub fn histogram(b: &mut Buffer, r: Rect, a: &App, frame: &Frame) {
                 (i * 2) as u16,
                 r.height - 1 - y as u16,
                 block,
-                a.theme.accent,
+                super::theme::blend(
+                    a.theme.gpu,
+                    a.theme.cpu,
+                    (y as f32 / r.height as f32 * 1.3).min(1.),
+                ),
             );
         }
     }
@@ -230,7 +294,11 @@ pub fn bars(b: &mut Buffer, r: Rect, p: Part, a: &App, left: bool, frame: &Frame
                 } else {
                     "▬"
                 },
-                a.theme.accent,
+                super::theme::blend(
+                    a.theme.accent,
+                    a.theme.wire,
+                    x as f32 / r.width.max(1) as f32 * 0.76,
+                ),
             );
         }
     }

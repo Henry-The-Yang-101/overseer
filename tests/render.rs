@@ -1155,7 +1155,7 @@ fn speaker_sidebar_shows_live_now_playing_with_clickable_transport() {
         assert!(view.contains(&format!("┏ {} ", speaker.name().to_uppercase())));
         for label in [
             "┏ NOW PLAYING",
-            "@@@@@@@@",
+            "▀▀▀▀▀▀▀▀",
             "Midnight transmission",
             "Overseer sessions",
             "Signals / Vol. 01",
@@ -1478,6 +1478,9 @@ fn now_playing_artwork_fits_without_cropping() {
         a.act(Action::ControlTab(Tab::NowPlaying));
         a.control.artwork = Some(Arc::new(RgbImage::from_pixel(100, 100, Rgb([255; 3]))));
         let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| ui::draw(f, &mut a, Duration::ZERO)).unwrap();
+        assert_eq!(term.backend().buffer()[(2, 6)].symbol(), "▀");
+        a.on_key(crossterm::event::KeyCode::Char('b').into());
         term.draw(|f| ui::draw(f, &mut a, Duration::ZERO)).unwrap();
         let buffer = term.backend().buffer();
         let (x, y) = (1, 5);
