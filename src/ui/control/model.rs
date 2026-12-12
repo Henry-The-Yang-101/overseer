@@ -1,7 +1,7 @@
 //! Perspective-correct, supersampled device portraits. Each terminal cell holds
 //! two independently shaded pixels, or a luminance glyph in the text modes.
 use crate::{
-    control::models::{Mesh, V},
+    control::models::{Mesh, V, Vertex},
     ui::theme::{Theme, blend},
 };
 use ratatui::{
@@ -71,11 +71,16 @@ impl View {
     }
     fn opening(&self, elapsed: f32, moving: bool) -> f32 {
         if let Some((start, from, open)) = self.fold {
-            let target = if open { 1.6 } else { 0. };
-            if moving {
-                from + (target - from) * (start.elapsed().as_secs_f32() / 1.5).min(1.)
+            // Reversing mid-motion should preserve the speed along the same path.
+            let dt = if moving {
+                start.elapsed().as_secs_f32()
             } else {
-                target
+                1.6
+            };
+            if open {
+                (from + dt).min(1.6)
+            } else {
+                (from - dt).max(0.)
             }
         } else if moving {
             elapsed.min(1.6)
@@ -100,13 +105,13 @@ fn cam(key: &str, t: f32) -> (f32, f32, f32) {
         (t * 0.83).sin()
     };
     match key {
-        "airpods-pro" => (0.12 + a * 0.52, 0.26, 0.90),
+        "airpods-pro" => (0.12 + a * 0.52, 0.26, 1.0),
         "sony-xm5" => (-0.48 + a * 0.36, 0.13, 0.90),
-        "mx-master-3s" => (1.1 + a * 0.48, 0.89, 0.74),
+        "mx-master-3s" => (0.35 + a * 0.22, 0.55, 0.80),
         "aula-f99" | "keychron-k8" => (0.18 + a * 0.25, 0.86, 1.21),
         "mouse" => (-0.4 + a * 0.55, 0.78, 1.1),
         "iphone" | "ipad-pro" => (2.68 + a * 0.54, 0.09, 0.97),
-        "buds-fe" => (0.18 + a * 0.42, 0.45, 1.13),
+        "buds-fe" => (0.35 + a * 0.42, 0.13, 1.22),
         _ => (0.25 + a * 0.52, 0.2, 1.),
     }
 }
@@ -173,7 +178,7 @@ impl View {
             aspect,
             yaw: ang,
             pitch,
-            opening: if m.airpods || key == "buds-fe" { t } else { 0. },
+            opening: if m.airpods { t } else { 0. },
         };
         // Frozen poses (including disconnected devices) need no mesh work.
         let (old, rendered) = self
@@ -195,6 +200,50 @@ impl View {
         }
     }
 }
+// The imported case is open. Its rim lies at y = -0.332 and the lid
+// swings about a fixed axle at the rear of that rim.
+struct AirPodsPose {
+    lid: f32,
+    lift: f32,
+    spread: f32,
+}
+
+impl AirPodsPose {
+    fn at(t: f32) -> Self {
+        Self {
+            lid: smooth(t / 0.68),
+            lift: smooth((t - 0.68) / 0.66),
+            spread: smooth((t - 1.0) / 0.6),
+        }
+    }
+
+    fn transform(&self, v: &Vertex) -> (V, V) {
+        match v.part {
+            3 => {
+                let pivot = V(0., -0.251, -0.355);
+                let angle = (1. - self.lid) * 115_f32.to_radians();
+                (v.p.minus(pivot).pitch(angle).plus(pivot), v.n.pitch(angle))
+            }
+            1 | 2 => {
+                // Turn the stems into their wells. Hold this orientation until
+                // they clear the rim, including when playback is reversed.
+                let side = if v.part == 1 { -1. } else { 1. };
+                let center = V(1.35 * side, 0.8, 0.15);
+                let turn = std::f32::consts::FRAC_PI_2;
+                let angle = side * ((turn + 0.28) * self.spread - turn);
+                let target = V(
+                    side * (0.605 + 0.745 * self.spread),
+                    -0.381 + 1.231 * self.lift,
+                    0.019 + 0.161 * self.spread,
+                );
+                let p = v.p.minus(center).scaled(0.745).yaw(angle).plus(target);
+                (p, v.n.yaw(angle))
+            }
+            _ => (v.p, v.n),
+        }
+    }
+}
+
 fn rasterize(b: &mut Buffer, m: &Mesh, pose: &Pose, zoom: f32, theme: &Theme) {
     let Pose {
         area: r,
@@ -216,48 +265,23 @@ fn rasterize(b: &mut Buffer, m: &Mesh, pose: &Pose, zoom: f32, theme: &Theme) {
     // Keep the camera steady during the orbit. Limit magnification when
     // dragging a wide model toward vertical or resizing a narrow pane.
     let mut scale = rows as f32 * aspect * ss as f32 / 3.15 * zoom;
+    let camera_distance = if pose.key == "mx-master-3s" { 6. } else { 10. };
+    let case = m.airpods.then(|| AirPodsPose::at(t));
     let mut transf: Vec<_> = m
         .vertices
         .iter()
         .map(|v| {
-            let (mut p, mut n) = (v.p, v.n);
-            if m.airpods {
-                if v.part == 3 {
-                    let pivot = V(0., -0.22, -0.33);
-                    let a = (1. - smooth(t / 0.68)) * 1.999;
-                    p = p
-                        .minus(pivot)
-                        .pitch(a)
-                        .plus(pivot)
-                        .plus(V(0., -0.017, 0.165).scaled(a / 1.999));
-                    n = n.pitch(a);
-                } else if v.part > 0 {
-                    let s = if v.part == 1 { -1. } else { 1. };
-                    let up = smooth((t - 0.46) / 0.82);
-                    let spread = smooth((t - 0.72) / 0.79);
-                    let center = V(1.35 * s, 0.8, 0.15);
-                    p = p.minus(center).yaw(s * 0.28 * spread).plus(V(
-                        (0.47 + 0.98 * spread) * s,
-                        -0.54 + 1.39 * up,
-                        -0.044 + 0.224 * spread,
-                    ));
-                    n = n.yaw(s * 0.28 * spread);
-                }
-            } else if pose.key == "buds-fe" && v.part > 0 {
-                let side = if v.part == 1 { -1. } else { 1. };
-                let up = smooth((t - 0.08) / 1.08);
-                let spread = smooth((t - 0.36) / 1.12);
-                let pivot = V(0.37 * side, 0., 0.);
-                p = p.minus(pivot).yaw(side * 0.46 * spread).plus(pivot).plus(V(
-                    0.67 * side * spread,
-                    -0.30 + 1.03 * up,
-                    0.03 + 0.14 * spread,
-                ));
-                n = n.yaw(side * 0.46 * spread);
-            }
+            let (mut p, mut n) = if let Some(case) = &case {
+                let (mut p, n) = case.transform(v);
+                // Frame the compact case and then follow the rising earbuds.
+                p.1 += 0.2 * (1. - case.lid) + 0.48 * (1. - case.lift);
+                (p, n)
+            } else {
+                (v.p, v.n)
+            };
             p = p.yaw(ang).pitch(pitch);
             n = n.yaw(ang).pitch(pitch);
-            let z = 10. / (10. - p.2);
+            let z = camera_distance / (camera_distance - p.2);
 
             let x = p.0 * z;
             let y = -p.1 * z * 2. / aspect;
@@ -394,5 +418,32 @@ fn rasterize(b: &mut Buffer, m: &Mesh, pose: &Pose, zoom: f32, theme: &Theme) {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn closed_airpods_align_at_the_rim_and_keep_both_buds_inside() {
+    let mesh = crate::control::models::load("airpods-pro");
+    let closed = AirPodsPose::at(0.);
+    let mut front = [f32::NEG_INFINITY; 4];
+    let mut rear = [f32::INFINITY; 4];
+    let mut lid_bottom = f32::INFINITY;
+    let mut rim = f32::NEG_INFINITY;
+    for v in &mesh.vertices {
+        let (p, _) = closed.transform(v);
+        let i = v.part as usize;
+        front[i] = front[i].max(p.2);
+        rear[i] = rear[i].min(p.2);
+        if i == 3 {
+            lid_bottom = lid_bottom.min(p.1);
+        } else if i == 0 && p.2 > 0. {
+            rim = rim.max(p.1);
+        }
+    }
+    assert!((lid_bottom - rim).abs() < 0.01);
+    assert!((front[3] - front[0]).abs() < 0.01);
+    assert!((rear[3] - rear[0]).abs() < 0.01);
+    for i in [1, 2] {
+        assert!(rear[i] > rear[0] && front[i] < front[0]);
     }
 }

@@ -183,11 +183,6 @@ fn draw_impeller(
             }
         }
         grid.circle(cx, cy, hub, blend(color, theme.panel, 0.18));
-        grid.line(
-            project(spin, hub - 1.6),
-            project(spin, hub + 0.6),
-            theme.bright,
-        );
         grid.flush(r, b, ascii);
     }
     if !readout {

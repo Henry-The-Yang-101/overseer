@@ -206,7 +206,7 @@ impl Anim {
                 } else {
                     speed.step(target, dt, 0.46);
                 }
-                // The renderer uses half a turn per unit. Preserve the hub mark through wraparound.
+                // The renderer uses half a turn per unit. Limit the phase step to prevent aliasing.
                 *p = (*p + (speed.pos * dt).min(0.45 / 9.)).rem_euclid(2.);
             }
         }
