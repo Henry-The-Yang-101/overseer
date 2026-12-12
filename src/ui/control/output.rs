@@ -1,5 +1,7 @@
-//! The two sides of the eclipse carry the left and right channel envelopes.
+//! The waves on either side of the speaker carry the left and right channel envelopes.
 //! New peaks leave the rim and travel toward the edges of the panel.
+mod speaker;
+
 use super::{
     App, BrailleGrid, Buffer, C, Color, Rect, TAU, Theme, blend, button, frame, phase, row, text,
     truncate,
@@ -15,7 +17,7 @@ pub(super) fn draw(b: &mut Buffer, area: Rect, a: &mut App) {
     let panel = frame(b, area, "SYSTEM OUTPUT", &title, false, &a.theme);
     let controls = panel.height - 1;
     let visual = row(panel, 0, controls - u16::from(controls >= 7));
-    eclipse(b, visual, a, muted);
+    visualizer(b, visual, a, muted);
     fader(b, row(panel, controls, 1), a, volume, muted);
 }
 
@@ -84,7 +86,7 @@ fn fader(b: &mut Buffer, r: Rect, a: &mut App, volume: Option<f32>, muted: bool)
     }
 }
 
-struct Eclipse<'a> {
+struct Scene<'a> {
     theme: &'a Theme,
     time: f32,
     cx: f32,
@@ -94,19 +96,25 @@ struct Eclipse<'a> {
     energy: [f32; 2],
 }
 
-impl Eclipse<'_> {
+impl Scene<'_> {
     fn hue(&self, x: f32) -> Color {
         let t = self.theme;
         let mix = (x / self.radius * 0.34 + 0.5).clamp(0., 1.);
         blend(blend(t.cpu, t.accent, 0.55), blend(t.gpu, t.ane, 0.46), mix)
     }
 
+    fn level(&self, x: f32) -> f32 {
+        let mix = (x / self.radius + 0.5).clamp(0., 1.);
+        self.energy[0] * (1. - mix) + self.energy[1] * mix
+    }
+
     // The halo uses cell backgrounds, leaving all eight dots free for fine lines.
-    fn sky(&self, b: &mut Buffer, r: Rect, ascii: bool) {
+    fn halo(&self, b: &mut Buffer, r: Rect, ascii: bool) {
         let t = self.theme;
         for x in 0..r.width {
             let dx = (x as f32 * 2. + 0.5 - self.cx) / self.aspect;
             let color = self.hue(dx);
+            let level = self.level(dx);
             for y in 0..r.height {
                 let dy = y as f32 * 4. + 1.5 - self.cy;
                 let d = dx.hypot(dy) / self.radius;
@@ -116,9 +124,9 @@ impl Eclipse<'_> {
                     continue;
                 }
                 let coverage = ((d - 0.7) * 2.8).clamp(0., 1.);
-                let halo = 0.54 / (1. + ((d - 1.08) * 4.4).powi(2));
-                let disk = 0.18 / (1. + ((dy + dx * 0.12) / 3.).powi(2));
-                let air = blend(t.panel, color, halo + disk);
+                let halo = (0.32 + 0.32 * level) / (1. + ((d - 1.) * 4.4).powi(2));
+                let glow = 0.14 / (1. + (dy / 3.).powi(2));
+                let air = blend(t.panel, color, halo + glow);
                 cell.set_bg(blend(t.void, air, coverage));
                 let seed = (u32::from(y) * 997 + u32::from(x) + 83).wrapping_mul(0x9e3779b9);
                 let seed = seed ^ (seed >> 16);
@@ -137,58 +145,35 @@ impl Eclipse<'_> {
         }
     }
 
-    fn orbit(&self, grid: &mut BrailleGrid) {
-        let t = self.theme;
-        let steps = (self.radius * 16.).ceil() as usize;
-        // Rotate short arcs along a tilted orbit. Hide the back half behind the sphere.
-        for band in (0..4).rev() {
-            let mut prev = None;
-            for i in 0..=steps {
-                let angle = TAU * i as f32 / steps as f32;
-                let (sin, cos) = angle.sin_cos();
-                let (dx, dy) = if band == 0 {
-                    (cos, sin)
-                } else {
-                    let x = cos * (1.35 + 0.26 * band as f32);
-                    (x, 0.19 * sin * (0.72 + 0.54 * band as f32) - 0.16 * x)
-                };
-                if band > 0 && sin < 0. && dx * dx + dy * dy < 1. {
-                    prev = None;
-                    continue;
-                }
-                let point = (
-                    self.cx + dx * self.radius * self.aspect,
-                    self.cy + dy * self.radius,
-                );
-                let sparkle =
-                    (angle * 3. - self.time * (2.8 - band as f32 * 0.37) + band as f32).cos();
-                let hue = self.hue(dx * self.radius);
-                let color = if band == 0 {
-                    blend(hue, t.bright, 0.35 + 0.6 * sparkle.max(0.).powi(6))
-                } else {
-                    let streak = blend(hue, t.bright, sparkle.max(0.).powi(8));
-                    blend(
-                        t.wire,
-                        streak,
-                        (0.89 + 0.25 * sparkle) * (1.27 - band as f32 * 0.20),
-                    )
-                };
-                if let Some(p) = prev {
-                    grid.line(p, point, color);
-                }
-                prev = Some(point);
-                if band == 0 && self.cy > 9. {
-                    // A second, broken arc gives the rim a rotating highlight.
-                    let flare = self.energy[usize::from(dx > 0.)].sqrt();
-                    let arc = (angle * 5. + self.time * 1.2).sin();
-                    if arc > -0.35 {
-                        let d = self.radius + 1.5 + (1. + arc) * flare * self.radius * 0.08;
-                        grid.set(
-                            (self.cx + dx * d * self.aspect).round() as i32,
-                            (self.cy + dy * d).round() as i32,
-                            blend(t.wire, hue, 0.25 + 0.55 * flare),
-                        );
+    // Expanding pressure waves pick up the colour and energy of each channel.
+    fn ripples(&self, grid: &mut BrailleGrid) {
+        if self.radius < 8. {
+            return;
+        }
+        let steps = self.radius.ceil() as usize;
+        for (side, &level) in self.energy.iter().enumerate() {
+            if level < 0.01 {
+                continue;
+            }
+            let sign = if side == 0 { -1. } else { 1. };
+            let hue = self.hue(sign * self.radius);
+            for i in 0..2 {
+                let age = (self.time * 1.25 + i as f32 * 0.5).fract();
+                let radius = self.radius * (1.08 + age * 0.5);
+                let strength = (age * TAU * 0.5).sin() * level.sqrt();
+                for j in 0..=steps {
+                    let u = j as f32 / steps as f32 * 2. - 1.;
+                    let (sin, cos) = (u * 0.8).sin_cos();
+                    let intensity = strength * (1. - u * u);
+                    if intensity < 0.07 {
+                        continue;
                     }
+                    let ink = blend(self.theme.wire, hue, 0.16 + intensity);
+                    grid.set(
+                        (self.cx + sign * radius * self.aspect * cos).round() as i32,
+                        (self.cy + radius * sin).round() as i32,
+                        ink,
+                    );
                 }
             }
         }
@@ -196,7 +181,7 @@ impl Eclipse<'_> {
 
     fn waves(&self, grid: &mut BrailleGrid, a: &App) {
         let history = &a.meter.trail;
-        let start = self.radius * self.aspect * 1.45;
+        let start = self.radius * self.aspect * 0.96;
         let width = self.cx - start;
         let lines = (self.cy / 6.).round().clamp(2., 7.) as usize;
         for side in 0..2 {
@@ -230,8 +215,7 @@ impl Eclipse<'_> {
                     let depth = j as f32 / (lines - 1) as f32;
                     let wave = (offset + depth * 2.5).sin() * 0.84
                         + (offset * 2.3 - depth * 2.).cos() * 0.16;
-                    let y = self.cy - sign * 0.20 * self.radius * (1. - u)
-                        + self.cy * 0.88 * envelope * wave;
+                    let y = self.cy + self.cy * 0.88 * envelope * wave;
                     let ink = blend(
                         self.theme.wire,
                         blend(color, self.theme.bright, depth.powi(5) * 0.45),
@@ -247,7 +231,7 @@ impl Eclipse<'_> {
     }
 }
 
-fn eclipse(b: &mut Buffer, r: Rect, a: &App, muted: bool) {
+fn visualizer(b: &mut Buffer, r: Rect, a: &App, muted: bool) {
     let sample = if muted || !a.cfg.teardown.audio_enabled {
         None
     } else {
@@ -258,11 +242,14 @@ fn eclipse(b: &mut Buffer, r: Rect, a: &App, muted: bool) {
             .or_else(|| Stereo::measure(&crate::ui::audio::frame(a)))
     };
     let energy = sample.unwrap_or_default().levels;
+    // Leave the meters a dedicated row if they would meet the speaker rim.
+    let inset = u16::from(r.width < 38 && r.height >= 5);
+    let stage = row(r, inset, r.height - inset);
     let aspect = a.cell_aspect.clamp(1., 3.) * 0.5;
-    let cx = r.width as f32 - 0.5;
-    let cy = r.height as f32 * 2. - 0.5;
-    let radius = (cy * 0.62).min(cx * 0.215 / aspect) * (1. + 0.10 * (energy[0] + energy[1]));
-    let scene = Eclipse {
+    let cx = stage.width as f32 - 0.5;
+    let cy = stage.height as f32 * 2. - 0.5;
+    let radius = (cy * 0.90).min(cx * 0.34 / aspect);
+    let scene = Scene {
         theme: &a.theme,
         time: phase(a),
         cx,
@@ -272,13 +259,14 @@ fn eclipse(b: &mut Buffer, r: Rect, a: &App, muted: bool) {
         energy,
     };
     let ascii = a.cfg.ui.glyphs == "ascii";
-    let mut grid = BrailleGrid::new(r.width, r.height);
-    scene.sky(b, r, ascii);
+    let mut grid = BrailleGrid::new(stage.width, stage.height);
+    scene.halo(b, stage, ascii);
     if sample.is_some() {
+        scene.ripples(&mut grid);
         scene.waves(&mut grid, a);
     }
-    scene.orbit(&mut grid);
-    grid.flush(r, b, ascii);
+    grid.flush(stage, b, ascii);
+    scene.speaker(b, stage, a);
     if let Some(stereo) = sample {
         if r.height >= 5 {
             let label = |v: f32| {
@@ -306,13 +294,16 @@ fn eclipse(b: &mut Buffer, r: Rect, a: &App, muted: bool) {
             );
         }
     } else {
-        let status = if muted {
-            "Muted"
-        } else if a.cfg.teardown.audio_enabled {
-            "No samples · e off/on"
-        } else {
-            "Capture off · e enable"
+        let compact = inset == 0 && r.width < 50;
+        let status = match (muted, a.cfg.teardown.audio_enabled, compact) {
+            (true, _, _) => "Muted",
+            (_, true, true) => "No samples\ne off/on",
+            (_, true, false) => "No samples · e off/on",
+            (_, false, true) => "Capture off\ne enable",
+            (_, false, false) => "Capture off · e enable",
         };
-        text(b, r, 0, 0, status, a.theme.muted);
+        for (y, line) in status.lines().enumerate() {
+            text(b, r, 0, y as u16, line, a.theme.muted);
+        }
     }
 }

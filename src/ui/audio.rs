@@ -41,7 +41,7 @@ impl Stereo {
 }
 
 impl Meter {
-    // The eclipse draws the last second and a half of stereo energy.
+    // The output visualizer draws the last second and a half of stereo energy.
     // Store only smoothed levels, independent of the terminal frame rate.
     pub fn push(&mut self, frame: &Frame) {
         self.levels.get_mut().clear();

@@ -689,6 +689,16 @@ pub fn export_svg(b: &ratatui::buffer::Buffer) -> String {
             if c.symbol().trim().is_empty() {
                 continue;
             }
+            // Half-block images need exact cell coverage, independent of the SVG font.
+            if c.symbol() == "▀" {
+                out.push_str(&format!(
+                    "<rect x=\"{}\" y=\"{}\" width=\"9\" height=\"9\" fill=\"{}\"/>",
+                    16 + x as usize * 9,
+                    16 + y as usize * 18,
+                    color(c.fg)
+                ));
+                continue;
+            }
             out.push_str(&format!(
                 "<text x=\"{}\" y=\"{}\" fill=\"{}\"{}>{}</text>",
                 16 + x as usize * 9,

@@ -32,6 +32,26 @@ impl Finish {
             Self::Ascii => "ASCII",
         }
     }
+    pub(super) fn paint(
+        self,
+        cell: &mut ratatui::buffer::Cell,
+        upper: Color,
+        bottom: Color,
+        theme: &Theme,
+    ) {
+        if self == Finish::Blocks {
+            cell.set_char('▀').set_fg(upper).set_bg(bottom);
+        } else {
+            let avg = blend(upper, bottom, 0.5);
+            let luminance = channels(avg).dot(V(0.25, 0.62, 0.13));
+            let ramp = b".:;~=+*xo#%@$";
+            cell.set_char(ramp[((luminance / 19.) as usize).min(ramp.len() - 1)] as char)
+                .set_fg(blend(avg, theme.bright, 0.16));
+            if self == Finish::Hybrid {
+                cell.set_bg(blend(theme.panel, avg, 0.55));
+            }
+        }
+    }
 }
 #[derive(Default)]
 pub struct View {
@@ -117,7 +137,7 @@ fn cam(key: &str, t: f32) -> (f32, f32, f32) {
     }
 }
 
-fn channels(c: Color) -> V {
+pub(super) fn channels(c: Color) -> V {
     if let Color::Rgb(r, g, b) = c {
         V(r as f32, g as f32, b as f32)
     } else {
@@ -406,18 +426,7 @@ fn rasterize(b: &mut Buffer, m: &Mesh, pose: &Pose, zoom: f32, theme: &Theme) {
                 continue;
             }
             let cell = &mut b[(r.x + x as u16, r.y + (y / 2) as u16)];
-            if finish == Finish::Blocks {
-                cell.set_char('▀').set_fg(upper).set_bg(bottom);
-            } else {
-                let avg = blend(upper, bottom, 0.5);
-                let luminance = channels(avg).dot(V(0.25, 0.62, 0.13));
-                let ramp = b".:;~=+*xo#%@$";
-                cell.set_char(ramp[((luminance / 19.) as usize).min(ramp.len() - 1)] as char)
-                    .set_fg(blend(avg, theme.bright, 0.16));
-                if finish == Finish::Hybrid {
-                    cell.set_bg(blend(theme.panel, avg, 0.55));
-                }
-            }
+            finish.paint(cell, upper, bottom, theme);
         }
     }
 }
