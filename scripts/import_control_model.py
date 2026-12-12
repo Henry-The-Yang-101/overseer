@@ -2,7 +2,8 @@
 """Convert credited GLB/glTF assets to the compact terminal mesh format.
 AirPods: python3 scripts/import_control_model.py source.glb output.mesh
 Others: uv run --with pillow scripts/import_control_model.py source.glb output.mesh sony
-        (also accepts a Sketchfab glTF zip; use 'mouse' for the MX Master scan)
+        (also accepts a Sketchfab glTF zip; use 'mouse' for the MX Master scan
+         or 'mobile' for the DatSketch iPhone and iPad GLBs)
 Source credits and modifications: assets/control/SOURCES.md.
 """
 import json
@@ -71,6 +72,10 @@ def add_primitive(positions, normals, indices, albedos, part, material, step):
     remap = []
     for p,n,albedo in zip(positions, normals, albedos):
         key = (part, material, *(round(x / step) for x in p))
+        if kind == "mobile":
+            # Opposite sides of the stamped logo and machined bevels are
+            # closer than one grid step. Preserve their separate normals.
+            key += (round(n[2]) if abs(n[2]) > .99 else 0,)
         if key not in lookup:
             lookup[key] = len(vertices)
             vertices.append((part, key))
@@ -135,13 +140,29 @@ else:
     maximum = [max(p[i] for p in points) for i in range(3)]
     center = [(a+b)/2 for a,b in zip(minimum,maximum)]
     scale = 3 / max(b-a for a,b in zip(minimum,maximum))
+    step = {"mouse": .03, "mobile": .008}.get(kind, .012)
     print("source bounds", minimum,maximum)
     for positions,normals,indices,albedos,material in parts:
         positions = [[(v-c)*scale for v,c in zip(p,center)] for p in positions]
         if kind == "sony":
             positions = [[p[2],p[1],-p[0]] for p in positions]
             normals = [[n[2],n[1],-n[0]] for n in normals]
-        add_primitive(positions,normals,indices,albedos,0,material,.03 if kind=="mouse" else .012)
+        elif kind == "mobile":
+            # Both DatSketch models face -Z. Keep the screen on +Z as on the
+            # procedural tablet and shade the glass as opaque at cell scale.
+            positions = [[-x,y,-z] for x,y,z in positions]
+            normals = [[-x,y,-z] for x,y,z in normals]
+            name = doc["materials"][material]["name"]
+            if name in ("Body", "Glass"):
+                # The iPhone rear shell and camera cover face inward in the GLB.
+                normals = [[-x,-y,-z] for x,y,z in normals]
+            tones = {"Bezel": .04, "Screen": .18, "Screen_Glass": .18,
+                     "CamGlass": .045, "Camera_Glass": .045, "Black_Glass": .055,
+                     "CamBlack": .055, "CamGray": .18, "Gray_Glass": .25,
+                     "Logo": .29, "BaseColorLogo": .29, "Flash": 1.15}
+            if name in tones:
+                albedos = [tones[name]] * len(positions)
+        add_primitive(positions,normals,indices,albedos,0,material,step)
 
 triangles = list(dict.fromkeys(triangles))
 with open(sys.argv[2], "wb") as out:

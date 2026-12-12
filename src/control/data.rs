@@ -118,6 +118,8 @@ impl Device {
             "aula-f99"
         } else if n.contains("keychron") {
             "keychron-k8"
+        } else if n.contains("ipad mini") {
+            "ipad-mini"
         } else if n.contains("ipad") {
             "ipad-pro"
         } else if n.contains("iphone") {

@@ -110,7 +110,8 @@ fn cam(key: &str, t: f32) -> (f32, f32, f32) {
         "mx-master-3s" => (0.35 + a * 0.22, 0.55, 0.80),
         "aula-f99" | "keychron-k8" => (0.18 + a * 0.25, 0.86, 1.21),
         "mouse" => (-0.4 + a * 0.55, 0.78, 1.1),
-        "iphone" | "ipad-pro" => (2.68 + a * 0.54, 0.09, 0.97),
+        "iphone" | "ipad-mini" => (2.78 + a * 0.40, 0.09, 0.93),
+        "ipad-pro" => (2.68 + a * 0.54, 0.09, 0.97),
         "buds-fe" => (0.35 + a * 0.42, 0.13, 1.22),
         _ => (0.25 + a * 0.52, 0.2, 1.),
     }
@@ -332,7 +333,7 @@ fn rasterize(b: &mut Buffer, m: &Mesh, pose: &Pose, zoom: f32, theme: &Theme) {
                 let albedo = (u * a0 + v * a1 + r * a2).powf(1.24);
                 let rim = (1. - n.2.abs()).powi(3);
                 let mut spec = n.dot(half).max(0.).powi(32) * 0.52;
-                if matches!(pose.key, "iphone" | "ipad-pro") {
+                if matches!(pose.key, "iphone" | "ipad-mini" | "ipad-pro") {
                     // A broad studio reflection on the rear housing, narrower on the glass.
                     let axis = (xf - w as f32 * 0.5 + 0.44 * (yf - h as f32 * 0.5)) / scale;
                     let glass = ang.cos() > 0.;

@@ -7,10 +7,14 @@ These meshes retain their original licenses, separately from Overseer's MIT sour
 | `airpods.mesh` | [AirPods Pro](https://sketchfab.com/3d-models/airpods-pro-4478dddbfa244f6f9b93eebbd027a73b) by JY_JY_ | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `sony-xm5.mesh` | [Sony Wh-1000xm5](https://sketchfab.com/3d-models/sony-wh-1000xm5-5d8aea0a780b49fa89c9c205912414e3) by [Zalaneke](https://sketchfab.com/Zalanekee) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `mx-master-3s.mesh` | [Mouse Logitech MX Master 3S white](https://sketchfab.com/3d-models/mouse-logitech-mx-master-3s-white-dc82de97cbe64c6a8deae3328208c984) by [Guibazilla](https://sketchfab.com/Guibazilla) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `iphone-13-pro-max.mesh` | [iPhone 13 Pro Max](https://sketchfab.com/3d-models/apple-iphone-13-pro-max-4328dea00e47497dbeac73c556121bc9) by DatSketch | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `ipad-mini-6.mesh` | [iPad mini 6](https://sketchfab.com/3d-models/ipad-mini-6-2021-f363c2b1c74a462588db184bd4fb024e) by DatSketch | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-Changes: normalized and simplified geometry, sampled monochrome materials, new terminal lighting. AirPods assemblies are separated into case, lid, left, and right earbuds, with original hinge/exploded motion. This is not Apple's proprietary iPhone animation. AirPods GLB obtained from [SceneView's credited mirror](https://sceneview.github.io/credits.html); Sony and mouse downloads obtained through Sketchfab. Conversion: `scripts/import_control_model.py`.
+All five meshes use normalized, simplified geometry, monochrome materials and terminal lighting. The AirPods case, lid and earbuds move independently with a custom hinge and lift animation. Mobile meshes use adjusted normals and opaque glass.
 
-Other built-in avatars are original approximate meshes based on product form factors. Bluetooth names do not identify the iPhone/iPad generation or the generic mouse's exact model. AULA F99 Pro and Galaxy Buds FE use approximate geometry; no suitable freely redistributable exact mesh was found.
+[SceneView's credited mirror](https://github.com/sceneview/sceneview/blob/main/assets/CREDITS.md) supplied the [AirPods](https://sceneview.dev/models/platforms/airpods_pro.glb), [iPhone](https://sceneview.dev/models/platforms/iphone_13_pro_max.glb) and [iPad mini](https://sceneview.dev/models/platforms/ipad_mini_6.glb) GLBs. Sony and MX Master downloads came from Sketchfab. Use `scripts/import_control_model.py` with the `mobile` argument for the iPhone and iPad mini.
+
+Bluetooth names select representative models and may omit the generation. Other built-in avatars, including iPad Pro, Galaxy Buds FE, AULA F99 Pro and the generic mouse, use original approximate geometry.
 
 The [Keychron K8 Pro CAD](https://github.com/Keychron/Keychron-Keyboards-Hardware-Design/tree/main/K-Pro-Series/K8%20Pro) permits personal derivatives but [restricts redistribution](https://github.com/Keychron/Keychron-Keyboards-Hardware-Design/blob/main/LICENSE). A personal mesh may be installed at `$XDG_CONFIG_HOME/overseer/models/keychron-k8.mesh` (default `~/.config/overseer/models/`). It is not included in this repository.
 

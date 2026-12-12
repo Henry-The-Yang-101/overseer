@@ -1,6 +1,6 @@
 //! Actual indexed geometry, rendered with a depth buffer and interpolated normals.
-//! AirPods, Sony and MX Master assets are credited CC-BY meshes. Other built-ins
-//! are original product-shaped approximations. See assets/control/SOURCES.md.
+//! Embedded meshes are credited CC BY assets. Procedural devices are original
+//! approximations. See assets/control/SOURCES.md.
 use std::f32::consts::{PI, TAU};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct V(pub f32, pub f32, pub f32);
@@ -185,6 +185,20 @@ pub fn load(key: &str) -> Mesh {
                 false,
             );
         }
+        "iphone" => {
+            return embedded(
+                include_bytes!("../../assets/control/iphone-13-pro-max.mesh"),
+                "iPhone 13 Pro Max reference · DatSketch · CC BY 4.0",
+                false,
+            );
+        }
+        "ipad-mini" => {
+            return embedded(
+                include_bytes!("../../assets/control/ipad-mini-6.mesh"),
+                "iPad mini 6 reference · DatSketch · CC BY 4.0",
+                false,
+            );
+        }
         _ => {}
     }
     let mut m = Mesh::new("Approximate model");
@@ -232,12 +246,8 @@ pub fn load(key: &str) -> Mesh {
             m.ellipsoid(V(0., 0.34, -0.65), V(0.075, 0.11, 0.21), 0.98);
             m.rounded_box(V(0., 0.50, -0.13), V(0.06, 0.012, 0.07), 0.01, 0.25);
         }
-        "iphone" | "ipad-pro" => {
-            let tablet = key == "ipad-pro";
-            let w = if tablet { 0.98 } else { 0.65 };
-            let h = 1.35;
-            let corner = if tablet { 0.13 } else { 0.20 };
-            let rim = if tablet { 0.073 } else { 0.042 };
+        "ipad-pro" => {
+            let (w, h, corner, rim) = (0.98, 1.35, 0.13, 0.073);
             m.plate(V::default(), V(w, h, 0.076), corner, 0.74);
             m.plate(
                 V(0., 0., 0.076),
@@ -251,42 +261,32 @@ pub fn load(key: &str) -> Mesh {
                 corner - rim,
                 0.18,
             );
-            if !tablet {
-                m.plate(V(0., h - 0.108, 0.096), V(0.18, 0.043, 0.006), 0.043, 0.018);
-                m.plate(V(0., 0.56, 0.097), V(0.30, 0.014, 0.004), 0.013, 0.59);
-                m.plate(V(0., 0.45, 0.097), V(0.18, 0.012, 0.004), 0.011, 0.42);
-            }
             // Raised camera island, polished rings, lens glass and flash.
             let x = w - 0.34;
             let y = h - 0.34;
             m.plate(V(x, y, -0.093), V(0.272, 0.272, 0.04), 0.088, 0.52);
-            for (dx, dy) in [(0.11, 0.125), (0.11, -0.125), (-0.112, 0.)]
-                .into_iter()
-                .take(if tablet { 2 } else { 3 })
-            {
+            for dy in [0.125, -0.125] {
                 m.plate(
-                    V(x + dx, y + dy, -0.158),
+                    V(x + 0.11, y + dy, -0.158),
                     V(0.107, 0.107, 0.029),
                     0.107,
                     0.95,
                 );
                 m.plate(
-                    V(x + dx, y + dy, -0.19),
+                    V(x + 0.11, y + dy, -0.19),
                     V(0.085, 0.085, 0.009),
                     0.085,
                     0.027,
                 );
-                m.ellipsoid(V(x + dx, y + dy, -0.197), V(0.044, 0.044, 0.016), 0.20);
+                m.ellipsoid(V(x + 0.11, y + dy, -0.197), V(0.044, 0.044, 0.016), 0.20);
             }
             m.ellipsoid(V(x - 0.11, y + 0.164, -0.136), V(0.05, 0.05, 0.012), 1.2);
             m.ellipsoid(V(x - 0.11, y - 0.164, -0.136), V(0.045, 0.045, 0.016), 0.12);
             for (side, y) in [(-1., 0.34), (-1., 0.68), (1., 0.42)] {
                 m.rounded_box(V(side * w, y, 0.), V(0.016, 0.132, 0.032), 0.014, 0.4);
             }
-            if tablet {
-                for x in [-0.1, 0., 0.1] {
-                    m.ellipsoid(V(x, -1.17, -0.079), V(0.029, 0.029, 0.009), 0.21);
-                }
+            for x in [-0.1, 0., 0.1] {
+                m.ellipsoid(V(x, -1.17, -0.079), V(0.029, 0.029, 0.009), 0.21);
             }
         }
         "buds-fe" => {
