@@ -1,5 +1,6 @@
 mod mixer;
 pub(crate) mod model;
+mod output;
 mod signal;
 use super::{
     SizeClass,
@@ -910,72 +911,11 @@ fn sound(b: &mut Buffer, r: Rect, a: &mut App) {
         }
         a.hitmap.add(rr, 10, Hit::ControlSelect(i));
     }
-    let mix_height = match stage.height {
-        0..=14 => stage.height.saturating_sub(5),
-        15..=19 => stage.height - 7,
-        h => {
-            let rows = a.control.mixer.rows.len().min(7) as u16;
-            (6 + rows * 2).clamp(9, (h / 2).min(20))
-        }
-    };
+    let rows = a.control.mixer.rows.len().min(7) as u16;
+    let mix_height = (6 + rows * 2).min((stage.height / 2).clamp(6, 20));
     let master = row(stage, 0, stage.height - mix_height);
     let apps = row(stage, master.height, mix_height);
-    let output = a.control.sound.output();
-    let name = output.map_or("No output available", |d| d.name.as_str());
-    let volume = output.and_then(|d| d.volume);
-    let muted = output.and_then(|d| d.muted) == Some(true);
-    let value = if muted {
-        "MUTED".into()
-    } else {
-        value(volume, |v| format!("{:.0}%", v * 100.))
-    };
-    let panel = frame(b, master, "SYSTEM OUTPUT", &value, false, &t);
-    let y = panel
-        .height
-        .saturating_sub(if panel.height > 4 { 4 } else { 3 });
-    let visual = row(panel, 0, y);
-    if visual.height >= 3 {
-        phase_portrait(b, visual, a);
-        if visual.width >= 52 {
-            text(b, visual, 0, 0, "PHASE  L × R", t.muted);
-        }
-    }
-    line(b, panel, y, truncate(name, panel.width as usize), t.bright);
-    meter(
-        b,
-        row(panel, y + 1, 1),
-        volume.unwrap_or(0.),
-        if muted { t.muted } else { t.cpu },
-        &t,
-        a.cfg.ui.glyphs == "ascii",
-    );
-    let buttons = panel.height.saturating_sub(1);
-    button(b, panel, 0, buttons, "[ − ]", C::Volume(-1), a);
-    button(b, panel, 7, buttons, "[ + ]", C::Volume(1), a);
-    button(
-        b,
-        panel,
-        14,
-        buttons,
-        if muted { "[unmute]" } else { "[mute]" },
-        C::Mute,
-        a,
-    );
-    if panel.width >= 42 {
-        button(
-            b,
-            panel,
-            panel.width - 17,
-            buttons,
-            if a.cfg.teardown.audio_enabled {
-                "[e capture on]"
-            } else {
-                "[e capture off]"
-            },
-            C::Capture,
-            a,
-        );
-    }
+    output::draw(b, master, a);
     mixer::draw(b, apps, a);
     button(
         b,
@@ -990,91 +930,6 @@ fn sound(b: &mut Buffer, r: Rect, a: &mut App) {
         C::Activate,
         a,
     );
-}
-fn phase_portrait(b: &mut Buffer, visual: Rect, a: &App) {
-    let t = &a.theme;
-    let audio = super::audio::frame(a);
-    let mut grid = BrailleGrid::new(visual.width, visual.height);
-    let (cx, cy) = (visual.width as f32, visual.height as f32 * 2.);
-    let radius = (cx * 0.78).min(cy * 0.85);
-    let time = phase(a);
-    for ring in [0.4, 0.7, 1.] {
-        let mut prev = None;
-        for i in 0..=120 {
-            let a = i as f32 / 120. * TAU;
-            let p = (cx + radius * ring * a.cos(), cy + radius * ring * a.sin());
-            if let Some(old) = prev {
-                grid.line(
-                    old,
-                    p,
-                    blend(
-                        t.substrate,
-                        t.wire,
-                        ((a - time * 0.35).cos().max(0.)).powi(12) * 0.65,
-                    ),
-                );
-            }
-            prev = Some(p);
-        }
-    }
-    grid.line((cx - radius, cy), (cx + radius, cy), t.wire);
-    grid.line((cx, cy - radius), (cx, cy + radius), t.wire);
-    let mut draw_trace = |frame: &crate::audio::Frame, opacity: f32| {
-        let [left, right, ..] = frame.channels.as_slice() else {
-            return;
-        };
-        let mut prev = None;
-        for (i, (&l, &r)) in left.iter().zip(right).enumerate() {
-            let p = (
-                cx + (l * 4.).clamp(-1., 1.) * radius,
-                cy - (r * 4.).clamp(-1., 1.) * radius,
-            );
-            if let Some(old) = prev {
-                grid.line(
-                    old,
-                    p,
-                    blend(
-                        t.panel,
-                        t.cpu,
-                        opacity * (0.56 + 0.44 * i as f32 / left.len() as f32),
-                    ),
-                );
-            }
-            prev = Some(p);
-        }
-    };
-    for (time, frame) in &a.meter.trail {
-        let age = time.elapsed().as_secs_f32() / 0.145;
-        if age < 1. {
-            draw_trace(frame, (1. - age) * 0.62);
-        }
-    }
-    draw_trace(&audio, 1.);
-    grid.flush(visual, b, a.cfg.ui.glyphs == "ascii");
-    if visual.height >= 6 {
-        text(
-            b,
-            visual,
-            ((cx + radius) / 2.) as u16 + 1,
-            visual.height / 2,
-            "L",
-            t.muted,
-        );
-        text(b, visual, visual.width / 2 + 1, 0, "R", t.muted);
-    }
-    if audio.channels.is_empty() {
-        line(
-            b,
-            visual,
-            visual.height / 2,
-            if a.cfg.teardown.audio_enabled {
-                "No samples · e off/on"
-            } else {
-                "Capture off · e enable"
-            },
-            t.muted,
-        );
-    }
 }
 fn album(b: &mut Buffer, r: Rect, image: Option<&image::RgbImage>, a: &App) {
     if r.is_empty() {

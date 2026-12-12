@@ -1534,7 +1534,22 @@ fn control_center_tabs_fit_and_own_their_controls() {
                 Tab::Wifi => assert!(actions.contains(&C::SpeedTest)),
                 Tab::Bluetooth | Tab::Display => assert!(actions.is_empty()),
                 Tab::Sound => {
-                    assert!(actions.contains(&C::Activate) && actions.contains(&C::Volume(1)));
+                    for action in [C::Activate, C::Volume(-1), C::Volume(1), C::Mute] {
+                        assert!(actions.contains(&action), "{w}x{h} missing {action:?}");
+                    }
+                    assert!(view.contains("SYSTEM OUTPUT") && view.contains("35%"));
+                    assert!(view.chars().any(|c| ('⠁'..='⣿').contains(&c)));
+                    if w >= 80 {
+                        assert_eq!(view.matches("dBFS").count(), 2);
+                        assert!(actions.contains(&C::Capture));
+                    }
+                    a.control.sound.devices[0].muted = Some(true);
+                    assert!(render(&mut a, w, h).contains("Muted"));
+                    a.control.sound.devices[0].muted = Some(false);
+                    a.cfg.teardown.audio_enabled = false;
+                    let off = render(&mut a, w, h);
+                    assert!(off.contains("Capture off") && !off.contains("dBFS"));
+                    a.cfg.teardown.audio_enabled = true;
                     assert!(view.contains("Audio delay ≈27.3 ms"));
                     a.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
                     assert!(render(&mut a, w, h).contains("Audio delay ≈170.7 ms"));

@@ -946,7 +946,7 @@ impl App {
             self.meter.dt = dt.as_secs_f32().min(0.25);
             if self.control.tab == crate::control::Tab::Sound {
                 let frame = crate::ui::audio::frame(self);
-                self.meter.push(frame);
+                self.meter.push(&frame);
             } else {
                 self.meter.trail.clear();
             }

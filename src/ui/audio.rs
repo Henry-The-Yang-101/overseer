@@ -12,7 +12,7 @@ use ratatui::{
 #[derive(Default)]
 pub(crate) struct Meter {
     pub dt: f32,
-    pub trail: std::collections::VecDeque<(std::time::Instant, Frame)>,
+    pub trail: std::collections::VecDeque<(std::time::Instant, Stereo)>,
     levels: std::cell::RefCell<Vec<Bar>>,
     sides: [std::cell::RefCell<Vec<f32>>; 2],
 }
@@ -22,18 +22,57 @@ struct Bar {
     peak: f32,
     hold: f32,
 }
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Stereo {
+    pub levels: [f32; 2],
+    pub peaks: [f32; 2],
+}
+
+impl Stereo {
+    pub fn measure(frame: &Frame) -> Option<Self> {
+        let [left, right, ..] = frame.channels.as_slice() else {
+            return None;
+        };
+        Some(Self {
+            levels: [frame.level(0), frame.level(1)],
+            peaks: [left, right].map(|samples| samples.iter().map(|v| v.abs()).fold(0., f32::max)),
+        })
+    }
+}
+
 impl Meter {
-    pub fn push(&mut self, frame: Frame) {
+    // The eclipse draws the last second and a half of stereo energy.
+    // Store only smoothed levels, independent of the terminal frame rate.
+    pub fn push(&mut self, frame: &Frame) {
         self.levels.get_mut().clear();
-        self.trail
-            .retain(|(time, _)| time.elapsed().as_millis() < 145);
-        if self
+        let Some(mut stereo) = Stereo::measure(frame) else {
+            self.trail.clear();
+            return;
+        };
+        let now = std::time::Instant::now();
+        while self
             .trail
-            .back()
-            .is_none_or(|(time, _)| time.elapsed().as_millis() >= 16)
+            .front()
+            .is_some_and(|(t, _)| now.duration_since(*t).as_secs_f32() > 1.6)
         {
-            self.trail.push_back((std::time::Instant::now(), frame));
+            self.trail.pop_front();
         }
+        if let Some((last, previous)) = self.trail.back() {
+            let dt = now.duration_since(*last).as_secs_f32();
+            if dt < 0.012 {
+                return;
+            }
+            // Peak readouts fall at 24 dB/s, independently of the waves.
+            let decay = 10_f32.powf(-1.2 * dt);
+            for (peak, old) in stereo.peaks.iter_mut().zip(previous.peaks) {
+                *peak = peak.max(old * decay);
+            }
+            for (level, old) in stereo.levels.iter_mut().zip(previous.levels) {
+                let response = if *level > old { 0.025 } else { 0.13 };
+                *level += (old - *level) * (-dt / response).exp();
+            }
+        }
+        self.trail.push_back((now, stereo));
     }
 }
 impl Bar {
