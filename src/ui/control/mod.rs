@@ -1,4 +1,5 @@
 pub(crate) mod model;
+mod signal;
 use super::{
     SizeClass,
     kit::*,
@@ -15,7 +16,7 @@ use ratatui::{
     layout::Rect,
     style::{Color, Style},
 };
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 fn phase(a: &App) -> f32 {
     if a.motion == Motion::Full {
@@ -158,7 +159,6 @@ pub fn status(b: &mut Buffer, r: Rect, a: &App) {
 }
 fn wifi(b: &mut Buffer, r: Rect, a: &mut App) {
     let t = a.theme.clone();
-    let time = phase(a);
     let bottom_h = if r.height >= 22 {
         11
     } else if r.height >= 15 {
@@ -168,71 +168,15 @@ fn wifi(b: &mut Buffer, r: Rect, a: &mut App) {
     };
     let top = row(r, 0, r.height.saturating_sub(bottom_h));
     let bottom = row(r, top.height, bottom_h);
-    let (signal, meta) = split(top, (r.width * 42 / 100).max(20));
-    let v = frame(b, signal, "WI-FI / SIGNAL FIELD", "", false, &t);
+    // Leave room for a full IPv6 address when the two panels can accommodate it.
+    let width = u32::from(r.width);
+    let signal_w = (width * 61 / 100)
+        .min(width.saturating_sub(56))
+        .max(width * 42 / 100) as u16;
+    let (signal, meta) = split(top, signal_w);
+    signal::draw(b, signal, a);
     let c = &a.control;
     let w = &c.wifi;
-    let strength = w
-        .rssi
-        .map(|v| ((v + 90) as f32 / 55.).clamp(0., 1.))
-        .unwrap_or(0.);
-    if v.height > 2 {
-        let canvas = row(v, 0, v.height.saturating_sub(2));
-        let mut grid = BrailleGrid::new(canvas.width, canvas.height);
-        let cx = canvas.width as f32;
-        let cy = canvas.height as f32 * 3.1;
-        let radius = (canvas.width as f32 * 0.82).min(canvas.height as f32 * 3.8);
-        for ring in 1..=5 {
-            let rr = radius * ring as f32 / 5.;
-            let age = if a.demo.is_some() {
-                time.fract()
-            } else {
-                c.ping_received.map_or(2., |p| p.elapsed().as_secs_f32())
-            };
-            let pulse = if a.motion == Motion::Full {
-                (1. - (age * 6. - ring as f32).abs()).max(0.) * 0.45
-            } else {
-                0.
-            };
-            let color = if w.connected && ring as f32 / 5. <= strength + 0.15 {
-                blend(t.wire, t.accent, 0.55 + pulse)
-            } else {
-                t.substrate
-            };
-            let mut prev = None;
-            for i in 0..=90 {
-                let angle = PI * 1.12 + PI * 0.76 * i as f32 / 90.;
-                let p = (cx + rr * angle.cos(), cy + rr * angle.sin());
-                if let Some(old) = prev {
-                    grid.line(old, p, color);
-                }
-                prev = Some(p);
-            }
-        }
-        grid.flush(canvas, b, a.cfg.ui.glyphs == "ascii");
-        text(
-            b,
-            canvas,
-            canvas.width / 2,
-            canvas.height.saturating_sub(1),
-            "●",
-            if w.connected { t.accent } else { t.muted },
-        );
-    }
-    line(
-        b,
-        v,
-        v.height.saturating_sub(2),
-        value(w.rssi, |v| format!("{v} dBm  ·  {}", w.status)),
-        t.bright,
-    );
-    line(
-        b,
-        v,
-        v.height.saturating_sub(1),
-        value(w.tx_mbps, |v| format!("{v:.0} Mb/s negotiated link")),
-        t.muted,
-    );
     let m = frame(b, meta, "CURRENT NETWORK", "", false, &t);
     let privacy = if w.connected {
         "SSID hidden by macOS"

@@ -80,7 +80,6 @@ pub struct ControlCenter {
     pub(crate) portrait: crate::ui::control::model::View,
     pub(crate) artwork_blocks: bool,
     pub(crate) device_details: Option<bool>,
-    pub(crate) ping_received: Option<Instant>,
     pub latency: Latency,
     pub ping_error: Option<String>,
     pub speed: Option<SpeedResult>,
@@ -130,7 +129,6 @@ impl Default for ControlCenter {
             portrait: Default::default(),
             artwork_blocks: true,
             device_details: None,
-            ping_received: None,
             latency: Latency::default(),
             ping_error: None,
             speed: None,
@@ -167,6 +165,11 @@ impl Default for ControlCenter {
     }
 }
 impl ControlCenter {
+    /// Monotonic time in the same units and epoch as Ping::at.
+    pub(crate) fn probe_time(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
     pub fn reset_pose(&mut self) {
         self.portrait.reset();
         self.device_since = Instant::now();
@@ -506,9 +509,8 @@ impl ControlCenter {
                 match result {
                     Ok(ms) => {
                         self.ping_error = None;
-                        self.ping_received = ms.map(|_| Instant::now());
                         self.latency.push(Ping {
-                            at: self.started.elapsed().as_secs_f64(),
+                            at: self.probe_time(),
                             ms,
                             loaded: self.speed_started.is_some(),
                         });
