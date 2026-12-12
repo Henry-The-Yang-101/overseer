@@ -49,7 +49,9 @@ impl Tab {
                 "↑↓ device   drag/[] orbit   0 auto   b style   d details   x case   Tab tabs   r refresh"
             }
             Self::Display => "↑↓ displays   Tab tabs   r refresh   ? help",
-            Self::Sound => "↑↓ device   i/o input/output   Enter select   ± volume   m mute",
+            Self::Sound => {
+                "a apps   ↑↓ device   i/o input/output   Enter set   ± volume   m mute   e capture"
+            }
             Self::NowPlaying => {
                 "↑↓ players   j prev   k play/pause   l next   ←→ seek   b art   Tab tabs"
             }
@@ -270,6 +272,7 @@ pub struct Display {
 pub struct Sound {
     pub devices: Vec<AudioDevice>,
     pub sources: Vec<AudioSource>,
+    pub apps: Vec<super::mixer::Source>,
 }
 impl Sound {
     pub fn output(&self) -> Option<&AudioDevice> {

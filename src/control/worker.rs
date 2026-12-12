@@ -102,24 +102,32 @@ pub fn output(
 }
 #[cfg(target_os = "macos")]
 fn helper() -> Result<std::path::PathBuf, String> {
-    use std::{os::unix::fs::PermissionsExt, sync::OnceLock};
+    use std::sync::OnceLock;
     static PATH: OnceLock<Result<std::path::PathBuf, String>> = OnceLock::new();
     PATH.get_or_init(|| {
-        let binary = include_bytes!(concat!(env!("OUT_DIR"), "/overseer-control"));
-        let dir = crate::config::Config::path().parent().unwrap().join("bin");
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let path = dir.join("overseer-control");
-        if std::fs::read(&path).ok().as_deref() != Some(binary.as_slice()) {
-            let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
-            std::io::Write::write_all(&mut temp, binary).map_err(|e| e.to_string())?;
-            temp.as_file()
-                .set_permissions(std::fs::Permissions::from_mode(0o700))
-                .map_err(|e| e.to_string())?;
-            temp.persist(&path).map_err(|e| e.to_string())?;
-        }
-        Ok(path)
+        install_helper(
+            "overseer-control",
+            include_bytes!(concat!(env!("OUT_DIR"), "/overseer-control")),
+        )
     })
     .clone()
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn install_helper(name: &str, binary: &[u8]) -> Result<std::path::PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = crate::config::Config::path().parent().unwrap().join("bin");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(name);
+    if std::fs::read(&path).ok().as_deref() != Some(binary) {
+        let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
+        std::io::Write::write_all(&mut temp, binary).map_err(|e| e.to_string())?;
+        temp.as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| e.to_string())?;
+        temp.persist(&path).map_err(|e| e.to_string())?;
+    }
+    Ok(path)
 }
 pub fn native<T: serde::de::DeserializeOwned>(
     args: &[String],

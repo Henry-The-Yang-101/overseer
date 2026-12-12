@@ -1,3 +1,4 @@
+mod mixer;
 pub(crate) mod model;
 mod signal;
 use super::{
@@ -112,6 +113,12 @@ pub fn draw(b: &mut Buffer, r: Rect, a: &mut App, _size: SizeClass) {
 }
 pub fn status(b: &mut Buffer, r: Rect, a: &App) {
     let c = &a.control;
+    if c.tab == Tab::Sound
+        && let Some(warning) = c.mixer.warning()
+    {
+        line(b, r, 0, warning, a.theme.warn);
+        return;
+    }
     let age = c.updated[c.tab.index()].map_or_else(
         || "acquiring".into(),
         |t| format!("sample {}s ago", t.elapsed().as_secs()),
@@ -833,7 +840,14 @@ fn display(b: &mut Buffer, r: Rect, a: &mut App) {
 fn sound(b: &mut Buffer, r: Rect, a: &mut App) {
     let t = a.theme.clone();
     let (sidebar, stage) = split(r, if r.width >= 100 { 34 } else { 25 });
-    let list = frame(b, sidebar, "AUDIO ROUTING", "", false, &t);
+    let list = frame(
+        b,
+        sidebar,
+        "AUDIO ROUTING",
+        "",
+        !a.control.mixer.focused,
+        &t,
+    );
     button(b, list, 0, 0, "[o output]", C::Output, a);
     button(b, list, 12, 0, "[i input]", C::Input, a);
     line(
@@ -855,7 +869,7 @@ fn sound(b: &mut Buffer, r: Rect, a: &mut App) {
         .saturating_sub(visible.saturating_sub(1));
     for (i, d) in devices.iter().enumerate().skip(start).take(visible) {
         let rr = row(list, 4 + (i - start) as u16 * 3, 3);
-        if i == a.control.audio_index {
+        if i == a.control.audio_index && !a.control.mixer.focused {
             b.set_style(rr, Style::new().bg(t.substrate));
         }
         text(
@@ -864,7 +878,7 @@ fn sound(b: &mut Buffer, r: Rect, a: &mut App) {
             0,
             0,
             truncate(&d.name, rr.width as usize),
-            if i == a.control.audio_index {
+            if i == a.control.audio_index && !a.control.mixer.focused {
                 t.bright
             } else {
                 t.text
@@ -896,15 +910,89 @@ fn sound(b: &mut Buffer, r: Rect, a: &mut App) {
         }
         a.hitmap.add(rr, 10, Hit::ControlSelect(i));
     }
-    let panel = frame(
+    let mix_height = match stage.height {
+        0..=14 => stage.height.saturating_sub(5),
+        15..=19 => stage.height - 7,
+        h => {
+            let rows = a.control.mixer.rows.len().min(7) as u16;
+            (6 + rows * 2).clamp(9, (h / 2).min(20))
+        }
+    };
+    let master = row(stage, 0, stage.height - mix_height);
+    let apps = row(stage, master.height, mix_height);
+    let output = a.control.sound.output();
+    let name = output.map_or("No output available", |d| d.name.as_str());
+    let volume = output.and_then(|d| d.volume);
+    let muted = output.and_then(|d| d.muted) == Some(true);
+    let value = if muted {
+        "MUTED".into()
+    } else {
+        value(volume, |v| format!("{:.0}%", v * 100.))
+    };
+    let panel = frame(b, master, "SYSTEM OUTPUT", &value, false, &t);
+    let y = panel
+        .height
+        .saturating_sub(if panel.height > 4 { 4 } else { 3 });
+    let visual = row(panel, 0, y);
+    if visual.height >= 3 {
+        phase_portrait(b, visual, a);
+        if visual.width >= 52 {
+            text(b, visual, 0, 0, "PHASE  L × R", t.muted);
+        }
+    }
+    line(b, panel, y, truncate(name, panel.width as usize), t.bright);
+    meter(
         b,
-        stage,
-        "SOUND / PHASE PORTRAIT",
-        "system output · L × R",
-        false,
+        row(panel, y + 1, 1),
+        volume.unwrap_or(0.),
+        if muted { t.muted } else { t.cpu },
         &t,
+        a.cfg.ui.glyphs == "ascii",
     );
-    let visual = row(panel, 1, panel.height.saturating_sub(7));
+    let buttons = panel.height.saturating_sub(1);
+    button(b, panel, 0, buttons, "[ − ]", C::Volume(-1), a);
+    button(b, panel, 7, buttons, "[ + ]", C::Volume(1), a);
+    button(
+        b,
+        panel,
+        14,
+        buttons,
+        if muted { "[unmute]" } else { "[mute]" },
+        C::Mute,
+        a,
+    );
+    if panel.width >= 42 {
+        button(
+            b,
+            panel,
+            panel.width - 17,
+            buttons,
+            if a.cfg.teardown.audio_enabled {
+                "[e capture on]"
+            } else {
+                "[e capture off]"
+            },
+            C::Capture,
+            a,
+        );
+    }
+    mixer::draw(b, apps, a);
+    button(
+        b,
+        list,
+        0,
+        list.height.saturating_sub(1),
+        if a.control.mixer.focused {
+            "[set device]"
+        } else {
+            "[Enter set device]"
+        },
+        C::Activate,
+        a,
+    );
+}
+fn phase_portrait(b: &mut Buffer, visual: Rect, a: &App) {
+    let t = &a.theme;
     let audio = super::audio::frame(a);
     let mut grid = BrailleGrid::new(visual.width, visual.height);
     let (cx, cy) = (visual.width as f32, visual.height as f32 * 2.);
@@ -987,66 +1075,6 @@ fn sound(b: &mut Buffer, r: Rect, a: &mut App) {
             t.muted,
         );
     }
-    let output = a.control.sound.output();
-    let name = output.map_or("No output available", |d| d.name.as_str());
-    line(b, panel, panel.height.saturating_sub(6), name, t.bright);
-    let volume = output.and_then(|d| d.volume);
-    let muted = output.and_then(|d| d.muted) == Some(true);
-    line(
-        b,
-        panel,
-        panel.height.saturating_sub(5),
-        format!(
-            "{}  {}",
-            value(volume, |v| format!("VOLUME {:.0}%", v * 100.)),
-            if muted { "MUTED" } else { "" }
-        ),
-        t.text,
-    );
-    meter(
-        b,
-        row(panel, panel.height.saturating_sub(4), 1),
-        volume.unwrap_or(0.),
-        if muted { t.muted } else { t.cpu },
-        &t,
-        a.cfg.ui.glyphs == "ascii",
-    );
-    button(
-        b,
-        panel,
-        0,
-        panel.height.saturating_sub(2),
-        "[ − ]",
-        C::Volume(-1),
-        a,
-    );
-    button(
-        b,
-        panel,
-        7,
-        panel.height.saturating_sub(2),
-        "[ + ]",
-        C::Volume(1),
-        a,
-    );
-    button(
-        b,
-        panel,
-        14,
-        panel.height.saturating_sub(2),
-        "[m mute]",
-        C::Mute,
-        a,
-    );
-    button(
-        b,
-        list,
-        0,
-        list.height.saturating_sub(1),
-        "[Enter set device]",
-        C::Activate,
-        a,
-    );
 }
 fn album(b: &mut Buffer, r: Rect, image: Option<&image::RgbImage>, a: &App) {
     if r.is_empty() {

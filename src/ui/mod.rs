@@ -529,7 +529,11 @@ fn hints(b: &mut ratatui::buffer::Buffer, r: Rect, a: &mut App, size: SizeClass)
     } else if a.zoom.is_some() {
         "← → sibling   Enter details   Esc back"
     } else if a.screen == Screen::ControlCenter {
-        a.control.tab.hints()
+        if a.control.tab == crate::control::Tab::Sound && a.control.mixer.focused {
+            "↑↓ app   ←→ level   [] fine   m mute   0 reset   a devices   Backspace reset all"
+        } else {
+            a.control.tab.hints()
+        }
     } else if a.screen == Screen::Systems {
         "←→ pages   ↑↓ tasks   Enter inspect   i stats / history / apps   / filter   z expand"
     } else if a.screen == Screen::Teardown && size == SizeClass::Compact {

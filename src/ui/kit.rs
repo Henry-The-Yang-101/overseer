@@ -470,6 +470,9 @@ pub enum Hit {
     ControlTab(crate::control::Tab),
     Control(crate::control::ControlAction),
     ControlSelect(usize),
+    MixerRow(String),
+    MixerMute(String),
+    MixerSlider(String, Rect),
     Rail,
     Command(usize),
 }

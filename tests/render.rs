@@ -1628,3 +1628,55 @@ fn control_center_tabs_fit_and_own_their_controls() {
         );
     }
 }
+
+#[test]
+fn app_volume_owns_focused_keys_and_drag_without_touching_master() {
+    use crossterm::event::{
+        KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
+    use overseer::control::Tab;
+    let mut a = app("balanced");
+    a.act(Action::ControlTab(Tab::Sound));
+    let key = |a: &mut App, code| a.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+    let master = a.control.sound.output().unwrap().volume;
+    for (w, h) in [(60, 18), (80, 24), (120, 36)] {
+        let view = render(&mut a, w, h);
+        assert!(view.contains("APP VOLUME") && view.contains("Browser") && view.contains("Music"));
+    }
+    key(&mut a, KeyCode::Char('a'));
+    key(&mut a, KeyCode::Down);
+    key(&mut a, KeyCode::Left);
+    key(&mut a, KeyCode::Char('m'));
+    assert_eq!(a.control.mixer.rows[1].level, 0);
+    key(&mut a, KeyCode::Char('m'));
+    assert_eq!(a.control.mixer.rows[1].level, 95);
+    key(&mut a, KeyCode::Char(']'));
+    key(&mut a, KeyCode::Right);
+    assert_eq!(a.control.mixer.rows[1].level, 100);
+    let track = a
+        .hitmap
+        .0
+        .iter()
+        .find(|(_, _, h)| matches!(h, Hit::MixerSlider(..)))
+        .unwrap()
+        .0;
+    let mouse = |kind, column| MouseEvent {
+        kind,
+        column,
+        row: track.y,
+        modifiers: KeyModifiers::NONE,
+    };
+    a.on_mouse(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        track.right() - 1,
+    ));
+    assert_eq!(a.control.mixer.rows[0].level, 200);
+    a.on_mouse(mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        track.x + track.width / 2,
+    ));
+    assert!(render(&mut a, 120, 36).contains("Direct"));
+    assert!(a.control.mixer.rows.iter().all(|row| row.level == 100));
+    assert_eq!(a.control.sound.output().unwrap().volume, master);
+    assert_eq!(a.control.tab, Tab::Sound);
+}

@@ -2015,7 +2015,28 @@ impl App {
             return;
         }
         if self.screen == Screen::ControlCenter {
-            use crate::control::{ControlAction as C, Tab as T};
+            use crate::control::{ControlAction as C, Tab as T, mixer::Adjustment as Mix};
+            if self.control.tab == T::Sound && self.control.mixer.focused {
+                let action = match k.code {
+                    KeyCode::Left | KeyCode::Char('-') => Some(Mix::Step(-5)),
+                    KeyCode::Right | KeyCode::Char('+' | '=') => Some(Mix::Step(5)),
+                    KeyCode::Char('[') => Some(Mix::Step(-1)),
+                    KeyCode::Char(']') => Some(Mix::Step(1)),
+                    KeyCode::Char('m') => Some(Mix::Mute),
+                    KeyCode::Char('0') => Some(Mix::Set(100)),
+                    KeyCode::Backspace => Some(Mix::ResetAll),
+                    KeyCode::Esc => {
+                        self.control.mixer.focused = false;
+                        return;
+                    }
+                    KeyCode::Enter => return,
+                    _ => None,
+                };
+                if let Some(adjustment) = action {
+                    self.act(Action::Control(C::Mix(adjustment)));
+                    return;
+                }
+            }
             match (self.control.tab, k.code) {
                 (T::Bluetooth, KeyCode::Char('d')) => {
                     self.control.device_details =
@@ -2066,6 +2087,7 @@ impl App {
                 (T::Sound | T::NowPlaying, KeyCode::Char('-')) => Some(C::Volume(-1)),
                 (T::Sound | T::NowPlaying, KeyCode::Char('m')) => Some(C::Mute),
                 (T::Sound | T::NowPlaying, KeyCode::Char('e')) => Some(C::Capture),
+                (T::Sound, KeyCode::Char('a')) => Some(C::Apps),
                 (T::Sound, KeyCode::Char('i')) => Some(C::Input),
                 (T::Sound, KeyCode::Char('o')) => Some(C::Output),
                 (T::Sound, KeyCode::Enter) => Some(C::Activate),
@@ -2111,6 +2133,11 @@ impl App {
             return;
         }
         let p = Position::new(m.column, m.row);
+        if matches!(m.kind, MouseEventKind::Down(_) | MouseEventKind::Up(_))
+            && matches!(self.last_click, Some((Hit::MixerSlider(..), _)))
+        {
+            self.last_click = None;
+        }
         let hit = self.hitmap.at(p).cloned();
         if let Some(Layer::Caffeinate {
             index,
@@ -2137,6 +2164,47 @@ impl App {
         }
         if !self.layers.is_empty() {
             return;
+        }
+        if self.screen == Screen::ControlCenter && self.control.tab == crate::control::Tab::Sound {
+            use crate::control::{ControlAction, mixer::Adjustment};
+            let target = match m.kind {
+                MouseEventKind::Down(MouseButton::Left) => hit.as_ref(),
+                MouseEventKind::Drag(MouseButton::Left) => self
+                    .last_click
+                    .as_ref()
+                    .map(|(h, _)| h)
+                    .filter(|h| matches!(h, Hit::MixerSlider(..))),
+                _ => None,
+            };
+            if let Some(h @ (Hit::MixerRow(key) | Hit::MixerMute(key) | Hit::MixerSlider(key, _))) =
+                target
+            {
+                let Some(i) = self
+                    .control
+                    .mixer
+                    .rows
+                    .iter()
+                    .position(|r| &r.source.key == key)
+                else {
+                    return;
+                };
+                self.control.mixer.focused = true;
+                self.control.mixer.selected = i;
+                let adjustment = match h {
+                    Hit::MixerMute(_) => Some(Adjustment::Mute),
+                    Hit::MixerSlider(_, track) => {
+                        let span = track.width.saturating_sub(1).max(1);
+                        let x = m.column.saturating_sub(track.x).min(span);
+                        Some(Adjustment::Set(((x * 200 + span / 2) / span) as u8))
+                    }
+                    _ => None,
+                };
+                self.last_click = Some((h.clone(), Instant::now()));
+                if let Some(adjustment) = adjustment {
+                    self.act(Action::Control(ControlAction::Mix(adjustment)));
+                }
+                return;
+            }
         }
         if self.screen == Screen::ControlCenter
             && self.control.tab == crate::control::Tab::Bluetooth
@@ -2179,7 +2247,10 @@ impl App {
                         Hit::ControlSelect(index) => match self.control.tab {
                             crate::control::Tab::Bluetooth => self.control.select_device(index),
                             crate::control::Tab::Display => self.control.display_index = index,
-                            crate::control::Tab::Sound => self.control.audio_index = index,
+                            crate::control::Tab::Sound => {
+                                self.control.mixer.focused = false;
+                                self.control.audio_index = index;
+                            }
                             _ => {}
                         },
                         Hit::Rail => self.scrub(m.column),

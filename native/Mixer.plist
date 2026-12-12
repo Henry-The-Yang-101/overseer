@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.overseer.mixer</string>
+<key>CFBundleName</key><string>Overseer Mixer</string>
+<key>NSAudioCaptureUsageDescription</key><string>Adjust the volume of selected apps while Overseer is running. Audio is processed locally and never saved or transmitted.</string>
+</dict></plist>

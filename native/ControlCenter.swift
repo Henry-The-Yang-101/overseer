@@ -12,36 +12,6 @@ import Darwin
 func fail(_ message: String) throws -> Never {
     throw NSError(domain: message, code: 1)
 }
-func address(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal, _ element: UInt32 = kAudioObjectPropertyElementMain) -> AudioObjectPropertyAddress {
-    AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: element)
-}
-func read<T: BitwiseCopyable>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ initial: T, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal, _ element: UInt32 = kAudioObjectPropertyElementMain) -> T? {
-    var key = address(selector, scope, element), value = initial
-    var size = UInt32(MemoryLayout<T>.size)
-    guard AudioObjectGetPropertyData(id, &key, 0, nil, &size, &value) == noErr else { return nil }
-    return value
-}
-func string(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
-    var key = address(selector), value: Unmanaged<CFString>? = nil
-    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-    guard AudioObjectGetPropertyData(id, &key, 0, nil, &size, &value) == noErr else { return nil }
-    return value?.takeRetainedValue() as String?
-}
-func ids(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID] {
-    var key = address(selector, scope), size: UInt32 = 0
-    guard AudioObjectGetPropertyDataSize(id, &key, 0, nil, &size) == noErr, size > 0, size < 65536 else { return [] }
-    var values = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-    guard AudioObjectGetPropertyData(id, &key, 0, nil, &size, &values) == noErr else { return [] }
-    return values
-}
-func channels(_ id: AudioObjectID, _ scope: AudioObjectPropertyScope) -> UInt32 {
-    var key = address(kAudioDevicePropertyStreamConfiguration, scope), size: UInt32 = 0
-    guard AudioObjectGetPropertyDataSize(id, &key, 0, nil, &size) == noErr, size >= MemoryLayout<AudioBufferList>.size, size < 65536 else { return 0 }
-    let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
-    defer { raw.deallocate() }
-    guard AudioObjectGetPropertyData(id, &key, 0, nil, &size, raw) == noErr else { return 0 }
-    return UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self)).reduce(0) { $0 + $1.mNumberChannels }
-}
 func settable(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ element: UInt32 = 0) -> Bool {
     var key = address(selector, kAudioDevicePropertyScopeOutput, element), value: DarwinBoolean = false
     return AudioObjectIsPropertySettable(id, &key, &value) == noErr && value.boolValue
@@ -71,7 +41,6 @@ func write<T: BitwiseCopyable>(_ id: AudioObjectID, _ selector: AudioObjectPrope
     let status = AudioObjectSetPropertyData(id, &key, 0, nil, UInt32(MemoryLayout<T>.size), &value)
     if status != noErr { try fail("Audio control failed (\(status))") }
 }
-let system = AudioObjectID(kAudioObjectSystemObject)
 func audio() -> [String: Any] {
     let output = read(system, kAudioHardwarePropertyDefaultOutputDevice, UInt32(0)) ?? 0
     let input = read(system, kAudioHardwarePropertyDefaultInputDevice, UInt32(0)) ?? 0
@@ -82,7 +51,7 @@ func audio() -> [String: Any] {
         // The private waveform tap is an implementation detail, not a route the user can select.
         let uid = string(id, kAudioDevicePropertyDeviceUID) ?? ""
         let name = string(id, kAudioObjectPropertyName) ?? "Audio device"
-        if name == "Overseer Audio" { continue }
+        if name == "Overseer Audio" || name == "Overseer Mixer" { continue }
         var d: [String: Any] = ["id": id, "uid": uid, "name": name, "inputs": ins, "outputs": outs,
             "default_input": id == input, "default_output": id == output,
             "can_volume": !volumeElements(id).isEmpty, "can_mute": settable(id, kAudioDevicePropertyMute)]
@@ -96,17 +65,12 @@ func audio() -> [String: Any] {
         if let muted = read(id, kAudioDevicePropertyMute, UInt32(0), kAudioDevicePropertyScopeOutput) { d["muted"] = muted != 0 }
         devices.append(d)
     }
-    var sources: [[String: Any]] = []
-    if #available(macOS 14.2, *) {
-        for id in ids(system, kAudioHardwarePropertyProcessObjectList) {
-            guard read(id, kAudioProcessPropertyIsRunningOutput, UInt32(0)) == 1 else { continue }
-            let pid = read(id, kAudioProcessPropertyPID, Int32(0)) ?? 0
-            let app = NSRunningApplication(processIdentifier: pid)
-            let bundle = app?.bundleIdentifier ?? string(id, kAudioProcessPropertyBundleID) ?? ""
-            sources.append(["pid": pid, "bundle": bundle, "name": app?.localizedName ?? bundle])
-        }
+    let processes = playingProcesses()
+    let sources = processes.map { ["pid": $0.pid, "name": $0.name, "bundle": $0.bundle] as [String: Any] }
+    let apps = Dictionary(grouping: processes, by: \.key).map { key, members in
+        ["key": key, "name": members[0].displayName]
     }
-    return ["devices": devices, "sources": sources]
+    return ["devices": devices, "sources": sources, "apps": apps]
 }
 func mediaSources() -> [String: Any] {
     let applications = NSWorkspace.shared.runningApplications.compactMap { app -> [String: Any]? in
@@ -205,21 +169,26 @@ func displays() -> [[String: Any]] {
         return d
     }
 }
-do {
-    let args = Array(CommandLine.arguments.dropFirst())
-    let result: Any
-    switch args.first {
-    case "wifi": result = wifi()
-    case "display": result = displays()
-    case "sound": result = audio()
-    case "media-sources": result = mediaSources()
-    case "audio": result = try controlAudio(Array(args.dropFirst()))
-    default: try fail("Unknown Control Center request")
+@main
+enum ControlCenter {
+    static func main() {
+        do {
+            let args = Array(CommandLine.arguments.dropFirst())
+            let result: Any
+            switch args.first {
+            case "wifi": result = wifi()
+            case "display": result = displays()
+            case "sound": result = audio()
+            case "media-sources": result = mediaSources()
+            case "audio": result = try controlAudio(Array(args.dropFirst()))
+            default: try fail("Unknown Control Center request")
+            }
+            let data = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
+            FileHandle.standardOutput.write(data)
+        } catch {
+            let data = try! JSONSerialization.data(withJSONObject: ["error": error.localizedDescription])
+            FileHandle.standardOutput.write(data)
+            exit(1)
+        }
     }
-    let data = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
-    FileHandle.standardOutput.write(data)
-} catch {
-    let data = try! JSONSerialization.data(withJSONObject: ["error": error.localizedDescription])
-    FileHandle.standardOutput.write(data)
-    exit(1)
 }

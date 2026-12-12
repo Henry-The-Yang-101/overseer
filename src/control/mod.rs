@@ -1,6 +1,7 @@
 //! Control Center is opt-in, live-only, and independent of the telemetry history.
 //! Radio collectors have no mutation interface. Only explicit audio/media actions write state.
 mod data;
+pub mod mixer;
 pub mod models;
 mod worker;
 use crate::now_playing::{Listener, Metadata, State};
@@ -53,6 +54,8 @@ pub enum ControlAction {
     SpeedTest,
     Refresh,
     Volume(i8),
+    Apps,
+    Mix(mixer::Adjustment),
     Mute,
     Input,
     Output,
@@ -72,6 +75,7 @@ pub struct ControlCenter {
     pub bluetooth: Bluetooth,
     pub displays: Vec<Display>,
     pub sound: Sound,
+    pub mixer: mixer::Mixer,
     pub device_index: usize,
     pub display_index: usize,
     pub audio_index: usize,
@@ -121,6 +125,7 @@ impl Default for ControlCenter {
             bluetooth: Bluetooth::default(),
             displays: vec![],
             sound: Sound::default(),
+            mixer: mixer::Mixer::default(),
             device_index: 0,
             display_index: 0,
             audio_index: 0,
@@ -208,6 +213,7 @@ impl ControlCenter {
         let (index, len) = match self.tab {
             Tab::Bluetooth => (&mut self.device_index, self.bluetooth.devices.len()),
             Tab::Display => (&mut self.display_index, self.displays.len()),
+            Tab::Sound if self.mixer.focused => (&mut self.mixer.selected, self.mixer.rows.len()),
             Tab::Sound => {
                 let len = self.audio_devices().len();
                 (&mut self.audio_index, len)
@@ -362,6 +368,7 @@ impl ControlCenter {
         }
     }
     pub fn tick(&mut self, active: bool, demo: bool, compact_media: bool) {
+        self.mixer.tick();
         if !demo && (compact_media || (active && self.tab == Tab::NowPlaying)) {
             self.tick_media(compact_media);
         } else {
@@ -394,6 +401,7 @@ impl ControlCenter {
             self.action = None;
             match result {
                 Ok(s) => {
+                    self.mixer.discover(&s.apps);
                     self.sound = s;
                     self.updated[Tab::Sound.index()] = Some(Instant::now());
                     self.message = Some("Audio updated".into());
@@ -454,6 +462,7 @@ impl ControlCenter {
                         }
                         Snapshot::Sound(s) => {
                             let id = self.audio_devices().get(self.audio_index).map(|d| d.id);
+                            self.mixer.discover(&s.apps);
                             self.sound = s;
                             self.audio_index = self
                                 .audio_devices()
@@ -467,7 +476,11 @@ impl ControlCenter {
                 Err(e) => self.errors[self.tab.index()] = Some(e),
             }
         }
-        let interval = if self.tab == Tab::Bluetooth { 5 } else { 3 };
+        let interval = match self.tab {
+            Tab::Bluetooth => 5,
+            Tab::Sound => 1,
+            _ => 3,
+        };
         if self.snapshot.is_none()
             && self.action.is_none()
             && self
@@ -680,7 +693,18 @@ impl ControlCenter {
             self.step_media(step.into());
             return;
         }
+        if action == ControlAction::Apps {
+            self.mixer.focused = !self.mixer.focused;
+            self.message = None;
+            return;
+        }
+        if let ControlAction::Mix(adjustment) = action {
+            self.mixer.adjust(adjustment, demo);
+            self.message = None;
+            return;
+        }
         if matches!(action, ControlAction::Input | ControlAction::Output) {
+            self.mixer.focused = false;
             self.input = action == ControlAction::Input;
             self.audio_index = 0;
             return;
@@ -991,6 +1015,17 @@ impl ControlCenter {
                 pid: 2,
             },
         ];
+        c.sound.apps = c
+            .sound
+            .sources
+            .iter()
+            .map(|s| mixer::Source {
+                key: s.bundle.clone(),
+                name: s.name.clone(),
+            })
+            .collect();
+        c.mixer.discover(&c.sound.apps);
+        c.mixer.adjust(mixer::Adjustment::Set(65), true);
         c.now = State::Active(serde_json::from_value(serde_json::json!({"bundleIdentifier":"com.apple.Music","title":"Midnight transmission","artist":"Overseer sessions","album":"Signals / Vol. 01","playing":true,"duration":245.,"elapsedTime":83.})).unwrap());
         c.artwork = Some(Arc::new(image::RgbImage::from_fn(128, 128, |x, y| {
             let dx = x as f32 - 64.;

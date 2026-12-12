@@ -347,3 +347,25 @@ fn chassis_fits_terminal_sizes() {
         }
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mixer_selects_only_tap_audio_and_limits_linked_channels() {
+    use std::process::Command;
+    let dir = tempfile::tempdir().unwrap();
+    let binary = dir.path().join("mixer-checks");
+    assert!(
+        Command::new("xcrun")
+            .args([
+                "swiftc",
+                "native/MixerRender.swift",
+                "tests/MixerRenderChecks.swift",
+                "-o"
+            ])
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(Command::new(binary).status().unwrap().success());
+}
