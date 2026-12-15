@@ -30,12 +30,8 @@ impl Face {
         }
     }
 
-    fn bezel(self) -> f32 {
-        (self.across.0 * 0.017).clamp(1.6, 4.)
-    }
-
     fn glass(self) -> Self {
-        let bezel = self.bezel();
+        let bezel = (self.across.0 * 0.017).clamp(1.6, 4.);
         let (x, y) = (bezel / self.across.0, bezel / self.down.1);
         self.section(x, y, 1. - 2. * x, 1. - 2.4 * y)
     }
@@ -70,18 +66,18 @@ impl Station {
             let h = diagonal / aspect.hypot(1.);
             (h * aspect, h)
         };
-        let view = |p: V| p.yaw(yaw).pitch(-0.38);
-        let across = view(V(w, 0., 0.));
-        let down = view(V(0., h, if d.builtin { h * 0.21 } else { 0. }));
+        // Keep the bezel and glass parallel to the terminal's dot grid.
+        // Only project the hardware below the screen into depth.
         let screen = Face {
-            origin: across.scaled(-0.5).minus(down),
-            across,
-            down,
+            origin: V(-w * 0.5, -h, 0.),
+            across: V(w, 0., 0.),
+            down: V(0., h, 0.),
         };
+        let view = |p: V| p.yaw(yaw).pitch(-0.38);
         let base = if d.builtin {
             Face {
                 origin: screen.at(0., 1.),
-                across,
+                across: screen.across,
                 down: view(V(0., w * 0.085, w * 0.67)),
             }
         } else {
@@ -336,7 +332,7 @@ impl Scene<'_> {
             let end = base.at(0.5, 0.32);
             let centre = (end.0 - s.screen.origin.0) / s.screen.across.0;
             let start = s.screen.at(centre, 1.);
-            let radius = base.across.scaled(0.067);
+            let radius = V(w * 0.067, 0., 0.);
             let post = Face {
                 origin: start.minus(radius),
                 across: radius.scaled(2.),
@@ -360,28 +356,11 @@ impl Scene<'_> {
         let t = self.theme;
         let w = screen.across.0;
         let h = screen.down.1;
-        let bezel = screen.bezel();
-
         let rim = if active {
             blend(t.accent, t.bright, 0.69)
         } else {
             edge
         };
-        if w >= 88. {
-            let back = V(-screen.across.1.signum() * bezel * 0.7, -bezel * 0.6, 0.);
-            let side = if back.0 > 0. { 1. } else { 0. };
-            self.stroke(
-                screen.at(0., 0.).plus(back),
-                screen.at(1., 0.).plus(back),
-                t.wire,
-            );
-            self.stroke(
-                screen.at(side, 0.).plus(back),
-                screen.at(side, 1.).plus(back),
-                t.wire,
-            );
-            self.stroke(screen.at(side, 1.).plus(back), screen.at(side, 1.), t.wire);
-        }
 
         if w < 11. || h < 8. {
             self.outline(screen, rim);
@@ -682,6 +661,7 @@ fn desk_keeps_display_indices_and_only_cuts_out_a_reported_notch() {
     a.started -= Duration::from_secs(1);
     assert_eq!(still, render(&mut a));
     for s in arrange(&a.control.displays, area, a.cell_aspect) {
+        assert_eq!((s.screen.across.1, s.screen.down.0), (0., 0.));
         let p = s.screen.at(0.5, 0.5);
         let cell = ((p.0 / 2.) as u16, (p.1 / 4.) as u16).into();
         assert_eq!(a.hitmap.at(cell), Some(&Hit::ControlSelect(s.index)));
