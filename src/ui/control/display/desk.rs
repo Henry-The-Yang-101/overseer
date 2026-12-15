@@ -37,10 +37,8 @@ impl Face {
     }
 
     fn bounds(self) -> [f32; 4] {
-        let a = self.at(0.5, 0.5);
-        let w = (self.across.0.abs() + self.down.0.abs()) * 0.5;
-        let h = (self.across.1.abs() + self.down.1.abs()) * 0.5;
-        [a.0 - w, a.1 - h, a.0 + w, a.1 + h]
+        let corner = self.at(1., 1.);
+        [self.origin.0, self.origin.1, corner.0, corner.1]
     }
 }
 
@@ -51,7 +49,7 @@ struct Station {
 }
 
 impl Station {
-    fn new(index: usize, d: &Display, yaw: f32) -> Self {
+    fn new(index: usize, d: &Display) -> Self {
         // The mode may be scaled, and some external panels omit physical dimensions.
         let aspect = (d.width / d.height.max(1.)).clamp(0.25, 5.) as f32;
         let (w, h) = if d.mm_width > 0. && d.mm_height > 0. {
@@ -66,14 +64,14 @@ impl Station {
             let h = diagonal / aspect.hypot(1.);
             (h * aspect, h)
         };
-        // Keep the bezel and glass parallel to the terminal's dot grid.
-        // Only project the hardware below the screen into depth.
+        // Look straight at every device. The overhead angle reveals the deck
+        // and stand foot without shifting them sideways beneath the screen.
         let screen = Face {
             origin: V(-w * 0.5, -h, 0.),
             across: V(w, 0., 0.),
             down: V(0., h, 0.),
         };
-        let view = |p: V| p.yaw(yaw).pitch(-0.38);
+        let view = |p: V| p.pitch(-0.38);
         let base = if d.builtin {
             Face {
                 origin: screen.at(0., 1.),
@@ -84,7 +82,7 @@ impl Station {
             let s = w.min(h) * 0.56;
             Face {
                 origin: view(V(-0.56 * s, 0.66 * s, -0.42 * s)),
-                across: view(V(1.12 * s, 0., 0.)),
+                across: V(1.12 * s, 0., 0.),
                 down: view(V(0., 0., 0.96 * s)),
             }
         };
@@ -114,14 +112,9 @@ fn arrange(ds: &[Display], plot: Rect, cell_aspect: f32) -> Vec<Station> {
     let mut stations: Vec<Station> = Vec::new();
     // Pack neighbours by the projected footprint of the hardware. Mirrored
     // screens share a logical origin but still get separate, clickable places.
-    for (rank, &i) in order.iter().enumerate() {
+    for i in order {
         let d = &ds[i];
-        let side = if ds.len() == 1 {
-            1.
-        } else {
-            1. - 2. * rank as f32 / (ds.len() - 1) as f32
-        };
-        let mut m = Station::new(i, d, side * if d.builtin { 0.39 } else { 0.26 });
+        let mut m = Station::new(i, d);
         let neighbour = stations
             .iter()
             .filter(|s| {
@@ -239,36 +232,6 @@ impl Scene<'_> {
         });
     }
 
-    // Decorative lead between adjacent devices, with no assumption about port type.
-    fn cable(&mut self, laptop: &Station, display: &Station) {
-        let right = laptop.screen.origin.0 < display.screen.origin.0;
-        let from = laptop.base.at(if right { 1. } else { 0. }, 0.18);
-        let end = display.screen.at(if right { 0.33 } else { 0.67 }, 1.);
-        let dx = end.0 - from.0;
-        if dx.abs() < 22. || (from.1 - end.1).abs() > dx.abs() * 0.43 {
-            return;
-        }
-        let sag = display.base.down.1 * 1.15;
-        let wire = |u: f32| {
-            from.plus(V(
-                dx * u,
-                (end.1 - from.1) * u + sag * 4. * u * u * (1. - u),
-                0.,
-            ))
-        };
-        let steps = dx.abs().ceil() as usize;
-        for i in 0..steps {
-            let u = i as f32 / steps as f32;
-            let spark = (1. - (u - (self.time * 0.23).fract()).abs() * 10.).max(0.);
-            self.stroke(
-                wire(u),
-                wire((i + 1) as f32 / steps as f32),
-                blend(self.theme.muted, self.theme.bright, spark),
-            );
-        }
-        self.stroke(from, wire(0.08), self.theme.bright);
-    }
-
     fn hardware(&mut self, b: &mut Buffer, s: &Station, laptop: bool, edge: Color) {
         let t = self.theme;
         let base = s.base;
@@ -287,16 +250,7 @@ impl Scene<'_> {
         let lip = V(0., (w * 0.04).clamp(1., 3.), 0.);
         self.stroke(base.at(0., 1.).plus(lip), base.at(1., 1.).plus(lip), t.wire);
         for x in [0., 1.] {
-            self.stroke(base.at(x, 1.), base.at(x, 1.).plus(lip), steel);
-        }
-        let visible_side = if base.down.0 >= 0. { 0. } else { 1. };
-        self.stroke(
-            base.at(visible_side, 1.).plus(lip),
-            base.at(visible_side, 0.).plus(lip),
-            t.wire,
-        );
-        for x in [0., 1.] {
-            self.stroke(base.at(x, 0.), base.at(x, 1.), steel);
+            self.stroke(base.at(x, 0.), base.at(x, 1.).plus(lip), steel);
         }
         self.stroke(base.at(0., 1.), base.at(1., 1.), edge);
         if laptop {
@@ -313,25 +267,30 @@ impl Scene<'_> {
                     }
                 }
             }
-            let rows = (keys.down.1 / 2.6).clamp(1., 6.) as usize;
+            let rows = (keys.down.1 / 2.6).round().clamp(1., 6.) as usize;
             let cols = (keys.across.0 / 3.2).clamp(5., 14.) as usize;
+            // Leave at least one empty dot between neighbouring keycaps.
+            let half = V(
+                (keys.across.0 / cols as f32 * 0.6 - 1.).max(0.) * 0.5,
+                0.,
+                0.,
+            );
             for j in 0..rows {
                 let y = (j as f32 + 0.5) / rows as f32;
                 for i in 0..cols {
-                    if j + 1 == rows && i >= cols / 4 && i < 3 * cols / 4 {
+                    if j + 1 == rows && i >= cols / 4 && i < cols - cols / 4 {
                         continue;
                     }
-                    let x = i as f32 / cols as f32;
-                    self.stroke(keys.at(x, y), keys.at(x + 0.56 / cols as f32, y), steel);
+                    let key = keys.at((i as f32 + 0.5) / cols as f32, y);
+                    self.stroke(key.minus(half), key.plus(half), steel);
                 }
             }
             let y = 1. - 0.5 / rows as f32;
-            self.stroke(keys.at(0.27, y), keys.at(0.72, y), edge);
+            self.stroke(keys.at(0.29, y), keys.at(0.71, y), edge);
         } else {
             // The post meets the back of the display, behind the lower bezel.
             let end = base.at(0.5, 0.32);
-            let centre = (end.0 - s.screen.origin.0) / s.screen.across.0;
-            let start = s.screen.at(centre, 1.);
+            let start = V(end.0, s.screen.at(0.5, 1.).1, 0.);
             let radius = V(w * 0.067, 0., 0.);
             let post = Face {
                 origin: start.minus(radius),
@@ -341,9 +300,8 @@ impl Scene<'_> {
             paint(b, self.plot, post, self.ascii, |u, v| {
                 blend(t.panel, edge, 0.08 + 0.25 * (1. - u) * (0.55 + v))
             });
-            let joint = (end.0 - base.origin.0) / w;
-            self.stroke(base.at(0., 0.), base.at(joint - 0.067, 0.), steel);
-            self.stroke(base.at(joint + 0.067, 0.), base.at(1., 0.), steel);
+            self.stroke(base.at(0., 0.), base.at(0.5 - 0.067, 0.), steel);
+            self.stroke(base.at(0.5 + 0.067, 0.), base.at(1., 0.), steel);
             self.outline(post, steel);
             self.stroke(post.origin, post.at(0., 1.), edge);
             if w > 26. {
@@ -439,26 +397,21 @@ fn cutout(d: &Display, glass: Face) -> (f32, f32) {
     }
 }
 
-// Invert the two projected axes to shade the two halves of a terminal cell.
+// Shade each half of a terminal cell in the face's local coordinates.
 // A separate dot layer keeps the thin hardware outlines sharp at small sizes.
 fn paint(b: &mut Buffer, r: Rect, face: Face, ascii: bool, shade: impl Fn(f32, f32) -> Color) {
     let [l, t, right, bottom] = face.bounds();
-    let (u, v) = (face.across, face.down);
-    let det = u.0 * v.1 - u.1 * v.0;
-    // Change coverage gradually as the angled edges cross a cell.
-    let span_x = det / (v.0.abs() + v.1.abs());
-    let span_y = det / (u.0.abs() + u.1.abs());
     for y in ((t - 1.) / 4.) as u16..(((bottom + 1.) / 4.).ceil() as u16).min(r.height) {
         for x in ((l - 1.) / 2.) as u16..(((right + 1.) / 2.).ceil() as u16).min(r.width) {
             let cell = &mut b[(r.x + x, r.y + y)];
+            let px = x as f32 * 2. + 0.5;
+            let u = ((px - l) / face.across.0).clamp(0., 1.);
+            let edge_x = (px - l).min(right - px);
             let sample = |dy: f32| {
-                let dx = x as f32 * 2. + 0.5 - face.origin.0;
-                let dy = y as f32 * 4. + dy - face.origin.1;
-                let a = (dx * v.1 - dy * v.0) / det;
-                let c = (dy * u.0 - dx * u.1) / det;
-                let distance = (span_x * a.min(1. - a)).min(span_y * c.min(1. - c));
+                let py = y as f32 * 4. + dy;
+                let distance = edge_x.min(py - t).min(bottom - py);
                 (distance > -1.).then(|| {
-                    let rgb = shade(a.clamp(0., 1.), c.clamp(0., 1.));
+                    let rgb = shade(u, ((py - t) / face.down.1).clamp(0., 1.));
                     if distance >= 1. {
                         rgb
                     } else {
@@ -564,15 +517,6 @@ pub(super) fn draw(b: &mut Buffer, plot: Rect, a: &mut App) {
         time: phase(a),
     };
     scene.surface(b, &stations);
-    if let [one, two] = stations.as_slice()
-        && ds[one.index].builtin != ds[two.index].builtin
-    {
-        if ds[one.index].builtin {
-            scene.cable(one, two)
-        } else {
-            scene.cable(two, one)
-        }
-    }
     for s in &stations {
         let d = &ds[s.index];
         let active = s.index == a.control.display_index;
@@ -662,7 +606,9 @@ fn desk_keeps_display_indices_and_only_cuts_out_a_reported_notch() {
     assert_eq!(still, render(&mut a));
     for s in arrange(&a.control.displays, area, a.cell_aspect) {
         assert_eq!((s.screen.across.1, s.screen.down.0), (0., 0.));
+        assert_eq!((s.base.across.1, s.base.down.0), (0., 0.));
         let p = s.screen.at(0.5, 0.5);
+        assert!((s.base.at(0.5, 0.).0 - p.0).abs() < 0.01);
         let cell = ((p.0 / 2.) as u16, (p.1 / 4.) as u16).into();
         assert_eq!(a.hitmap.at(cell), Some(&Hit::ControlSelect(s.index)));
     }
