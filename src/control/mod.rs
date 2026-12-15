@@ -947,6 +947,7 @@ impl ControlCenter {
                 pixel_height: 1964,
                 scale: 2.,
                 builtin: true,
+                notch: Some((185., 32.)),
                 main: true,
                 refresh: Some(120.),
                 max_refresh: 120,

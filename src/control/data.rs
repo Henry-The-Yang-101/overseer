@@ -254,6 +254,7 @@ pub struct Display {
     pub pixel_height: u32,
     pub scale: f64,
     pub builtin: bool,
+    pub notch: Option<(f64, f64)>,
     pub main: bool,
     pub rotation: f64,
     pub mirrored: bool,

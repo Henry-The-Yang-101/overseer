@@ -300,6 +300,11 @@ impl BrailleGrid {
                     continue;
                 }
                 if let Some(cell) = b.cell_mut((r.x + x as u16, r.y + y as u16)) {
+                    // The dots replace a half block's foreground. Preserve the
+                    // mean light from both halves underneath the line.
+                    if cell.symbol() == "▀" {
+                        cell.set_bg(blend(cell.fg, cell.bg, 0.5));
+                    }
                     cell.set_char(if ascii {
                         if bits.count_ones() > 4 { ':' } else { '.' }
                     } else {

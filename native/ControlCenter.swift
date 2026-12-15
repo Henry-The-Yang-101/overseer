@@ -160,6 +160,11 @@ func displays() -> [[String: Any]] {
             "max_refresh": screen?.maximumFramesPerSecond ?? 0, "edr": screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1,
             "vendor": CGDisplayVendorNumber(id), "product": CGDisplayModelNumber(id),
             "color_space": screen?.colorSpace?.localizedName ?? "Unknown"]
+        if let screen, let left = screen.auxiliaryTopLeftArea,
+           let right = screen.auxiliaryTopRightArea, screen.safeAreaInsets.top > 0 {
+            // Keep the cutout in the same logical points as the desktop bounds.
+            d["notch"] = [right.minX - left.maxX, screen.safeAreaInsets.top]
+        }
         if let mode {
             d["pixel_width"] = mode.pixelWidth; d["pixel_height"] = mode.pixelHeight
             if mode.refreshRate > 0 { d["refresh"] = mode.refreshRate }
