@@ -715,6 +715,13 @@ impl ControlCenter {
             self.listener = None;
             return;
         }
+        if demo && self.tab == Tab::Sound && action == ControlAction::Mute {
+            if let Some(output) = self.sound.devices.iter_mut().find(|d| d.default_output) {
+                output.muted = Some(!output.muted.unwrap_or(false));
+            }
+            self.message = None;
+            return;
+        }
         if demo {
             self.message = Some("Demo · hardware and playback controls are disabled".into());
             return;
@@ -1021,6 +1028,7 @@ impl ControlCenter {
             .sources
             .iter()
             .map(|s| mixer::Source {
+                objects: vec![],
                 key: s.bundle.clone(),
                 name: s.name.clone(),
             })

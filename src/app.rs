@@ -928,28 +928,28 @@ impl App {
         }
         self.audio
             .update(self.cfg.teardown.audio_enabled && self.demo.is_none());
-        if self.screen == Screen::Teardown
-            && self.cursor.is_none()
-            && self.motion == Motion::Full
+        let control = self.screen == Screen::ControlCenter;
+        let sound = control && self.control.tab == crate::control::Tab::Sound;
+        let mixer = &self.control.mixer;
+        let channels = if sound && self.cursor.is_none() {
+            mixer.rows.get(mixer.visible.clone()).unwrap_or_default()
+        } else {
+            &[]
+        };
+        self.audio.monitor_apps(channels);
+        if self.motion == Motion::Full && sound {
+            self.meter.dt = dt.as_secs_f32().min(0.25);
+            let muted = self.control.sound.output().and_then(|d| d.muted) == Some(true);
+            let frame = crate::ui::audio::frame(self);
+            self.meter.output(&frame, muted);
+        } else if self.motion == Motion::Full
             && self.cfg.teardown.audio_enabled
+            && ((self.screen == Screen::Teardown && self.cursor.is_none())
+                || (control && self.control.tab == crate::control::Tab::NowPlaying))
         {
             self.meter.dt = dt.as_secs_f32().min(0.25);
+            self.meter.power = None;
             self.meter.trail.clear();
-        } else if self.screen == Screen::ControlCenter
-            && self.motion == Motion::Full
-            && self.cfg.teardown.audio_enabled
-            && matches!(
-                self.control.tab,
-                crate::control::Tab::Sound | crate::control::Tab::NowPlaying
-            )
-        {
-            self.meter.dt = dt.as_secs_f32().min(0.25);
-            if self.control.tab == crate::control::Tab::Sound {
-                let frame = crate::ui::audio::frame(self);
-                self.meter.push(&frame);
-            } else {
-                self.meter.trail.clear();
-            }
         } else {
             self.meter = Default::default();
         }

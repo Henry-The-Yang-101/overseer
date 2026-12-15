@@ -68,7 +68,7 @@ func audio() -> [String: Any] {
     let processes = playingProcesses()
     let sources = processes.map { ["pid": $0.pid, "name": $0.name, "bundle": $0.bundle] as [String: Any] }
     let apps = Dictionary(grouping: processes, by: \.key).map { key, members in
-        ["key": key, "name": members[0].displayName]
+        ["key": key, "name": members[0].displayName, "objects": members.map(\.object).sorted()] as [String: Any]
     }
     return ["devices": devices, "sources": sources, "apps": apps]
 }

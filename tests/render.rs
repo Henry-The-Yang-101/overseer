@@ -1546,21 +1546,22 @@ fn control_center_tabs_fit_and_own_their_controls() {
                         assert_eq!(view.matches("dBFS").count(), 2);
                         assert!(actions.contains(&C::Capture));
                     }
-                    a.control.sound.devices[0].muted = Some(true);
-                    assert!(render(&mut a, w, h).contains("Muted"));
-                    a.control.sound.devices[0].muted = Some(false);
+                    a.on_key(KeyCode::Char('m').into());
+                    let muted = render(&mut a, w, h);
+                    assert!(muted.contains("Muted") && !muted.contains("dBFS"));
+                    a.on_key(KeyCode::Char('m').into());
                     a.cfg.teardown.audio_enabled = false;
                     let off = render(&mut a, w, h);
                     assert!(off.contains("Capture off") && !off.contains("dBFS"));
                     assert!(off.contains('▀') && !has_waves(&off));
                     a.cfg.teardown.audio_enabled = true;
-                    assert!(view.contains("Audio delay ≈27.3 ms"));
+                    assert!(view.contains("Stereo") && view.contains("≈27.3 ms"));
                     a.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-                    assert!(render(&mut a, w, h).contains("Audio delay ≈170.7 ms"));
+                    assert!(render(&mut a, w, h).contains("≈170.7 ms"));
                     a.control.sound.devices[1].output_latency_ms = None;
-                    assert!(render(&mut a, w, h).contains("Audio delay N/A"));
+                    assert!(render(&mut a, w, h).contains("N/A"));
                     a.on_key(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
-                    assert!(!render(&mut a, w, h).contains("Audio delay"));
+                    assert!(!render(&mut a, w, h).contains("≈27.3 ms"));
                 }
                 Tab::NowPlaying => {
                     for label in ["[j ‹]", "[k Ⅱ]", "[l ›]"] {
@@ -1660,7 +1661,7 @@ fn app_volume_owns_focused_keys_and_drag_without_touching_master() {
     let master = a.control.sound.output().unwrap().volume;
     for (w, h) in [(60, 18), (80, 24), (120, 36)] {
         let view = render(&mut a, w, h);
-        assert!(view.contains("APP VOLUME") && view.contains("Browser") && view.contains("Music"));
+        assert!(view.contains("MIXER") && view.contains("Browser") && view.contains("Music"));
     }
     key(&mut a, KeyCode::Char('a'));
     key(&mut a, KeyCode::Down);

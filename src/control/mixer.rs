@@ -11,6 +11,8 @@ use std::{
 pub struct Source {
     pub key: String,
     pub name: String,
+    #[serde(default)]
+    pub objects: Vec<u32>,
 }
 
 pub struct Channel {
@@ -33,6 +35,7 @@ type States = HashMap<String, String>;
 pub struct Mixer {
     pub rows: Vec<Channel>,
     pub focused: bool,
+    pub(crate) visible: std::ops::Range<usize>,
     pub selected: usize,
     error: Option<String>,
     states: States,
@@ -48,8 +51,17 @@ impl Mixer {
         // Keep adjusted apps accessible while paused, including for reset.
         self.rows
             .retain(|row| row.level != 100 || sources.iter().any(|s| s.key == row.source.key));
+        for row in &mut self.rows {
+            row.source.objects.clear();
+        }
         for source in sources {
-            if !self.rows.iter().any(|row| row.source.key == source.key) {
+            if let Some(row) = self
+                .rows
+                .iter_mut()
+                .find(|row| row.source.key == source.key)
+            {
+                row.source.clone_from(source);
+            } else {
                 self.rows.push(Channel {
                     source: source.clone(),
                     level: 100,

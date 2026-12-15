@@ -5,6 +5,7 @@ use crate::{
     control::models::V,
     motion::Motion,
     ui::control::model::{Finish, channels},
+    ui::theme::blend,
 };
 
 const CAP: f32 = 0.275;
@@ -141,6 +142,74 @@ impl Driver {
     }
 }
 
+// Precompute the two LED strips once per frame. Sample them on the
+// same subpixel grid as the driver so the dashes follow its perspective.
+struct Ring {
+    strips: [Vec<V>; 2],
+    half_width: f32,
+    tilt: f32,
+}
+
+impl Ring {
+    fn new(scene: &Scene<'_>, driver: &Driver) -> Self {
+        let count = (scene.radius * 0.47).round().clamp(5., 48.) as usize;
+        let t = scene.theme;
+        let strips = [0, 1].map(|side| {
+            // -48 to 0 dBFS, reserving the top 3 dB for the warning colour.
+            let index = |amplitude: f32| {
+                let db = 20. * amplitude.max(1e-6).log10();
+                ((1. + db / 48.).clamp(0., 1.) * count as f32 * scene.power).ceil() as usize
+            };
+            let lit = index(scene.signal.bars[side]);
+            let peak = index(scene.signal.peaks[side]);
+            (1..=count)
+                .map(|i| {
+                    let p = i as f32 / count as f32;
+                    let led = if p > 1. - 3. / 48. {
+                        t.warn
+                    } else {
+                        blend(t.accent, t.disk, p)
+                    };
+                    let color = if i == peak {
+                        blend(led, t.bright, if led == t.warn { 0.15 } else { 0.73 })
+                    } else if i <= lit {
+                        led
+                    } else {
+                        blend(t.panel, t.wire, 0.82)
+                    };
+                    channels(color).scaled(if i == peak {
+                        1.35
+                    } else if i <= lit {
+                        1.1
+                    } else {
+                        1.
+                    })
+                })
+                .collect()
+        });
+        Self {
+            strips,
+            half_width: (1.52 / scene.radius).clamp(0.034, 0.09),
+            tilt: driver.cos + 0.10 * driver.sin,
+        }
+    }
+
+    fn sample(&self, x: f32, y: f32) -> Option<V> {
+        let y = y / self.tilt;
+        let r2 = x * x + y * y;
+        if r2 < (1.25 - self.half_width).powi(2) || r2 > (1.25 + self.half_width).powi(2) {
+            return None;
+        }
+        let strip = &self.strips[usize::from(x > 0.)];
+        let angle = x.abs().atan2(y);
+        let position = (angle - 0.07) * strip.len() as f32 / (std::f32::consts::PI - 0.14);
+        if !(0.18..0.82).contains(&position.fract()) {
+            return None;
+        }
+        strip.get(position as usize).copied()
+    }
+}
+
 impl Scene<'_> {
     pub(super) fn speaker(&self, b: &mut Buffer, r: Rect, a: &App, drive: f32) {
         // Allow more outward travel than inward travel inside the surround.
@@ -150,17 +219,19 @@ impl Scene<'_> {
             0.
         };
         let driver = Driver::new(self, travel);
+        let ring = Ring::new(self, &driver);
         let finish = if a.cfg.ui.glyphs == "ascii" {
             Finish::Hybrid
         } else {
             Finish::Blocks
         };
         let rx = self.radius * self.aspect;
-        let start = ((self.cx - rx) / 2.).floor() as u16;
+        let start = ((self.cx - rx * 1.35) / 2.).floor() as u16;
         for col in start..r.width - start {
             let dx = col as f32 * 2. + 0.5 - self.cx;
             let x = dx / self.aspect;
-            let tint = channels(self.hue(1.9 * x)).scaled(0.85 + 0.55 * self.level(x));
+            let tint =
+                channels(self.hue(1.9 * x)).scaled(0.42 + 0.43 * self.power + 0.55 * self.level(x));
             for row in 0..r.height {
                 let dy = row as f32 * 4. + 1.5 - self.cy;
                 let cell = &mut b[(r.x + col, r.y + row)];
@@ -175,7 +246,7 @@ impl Scene<'_> {
                         for j in [-0.75, -0.25, 0.25, 0.75] {
                             let x = (dx + i + j * 0.25) / rx;
                             let y = (dy + offset + j - i * 0.25) / self.radius;
-                            let sample = driver.shade(x, y, tint);
+                            let sample = driver.shade(x, y, tint).or_else(|| ring.sample(x, y));
                             covered |= sample.is_some();
                             color = color.plus(sample.unwrap_or(sky));
                         }

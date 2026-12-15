@@ -12,6 +12,7 @@ use ratatui::{
 #[derive(Default)]
 pub(crate) struct Meter {
     pub dt: f32,
+    pub power: Option<f32>,
     pub trail: std::collections::VecDeque<(std::time::Instant, Stereo)>,
     levels: std::cell::RefCell<Vec<Bar>>,
     sides: [std::cell::RefCell<Vec<f32>>; 2],
@@ -27,6 +28,9 @@ pub(crate) struct Stereo {
     pub levels: [f32; 2],
     pub peaks: [f32; 2],
     pub drive: f32,
+    pub bars: [f32; 2],
+    pub attack: [bool; 2],
+    hold: [f32; 2],
 }
 
 impl Stereo {
@@ -50,6 +54,9 @@ impl Stereo {
         Some(Self {
             levels: [frame.level(0), frame.level(1)],
             peaks: peaks.map(f32::abs),
+            bars: peaks.map(f32::abs),
+            hold: [0.18; 2],
+            attack: [false; 2],
             // Limit before easing so loud peaks get the same soft edge as quiet ones.
             drive: (drive * 5.).tanh(),
         })
@@ -57,6 +64,20 @@ impl Stereo {
 }
 
 impl Meter {
+    pub fn output(&mut self, frame: &Frame, muted: bool) {
+        // Let the last trace collapse in place, even if capture goes silent
+        // immediately on mute. Never bring back audio from before the mute.
+        let target = if muted { 0. } else { 1. };
+        let power = self.power.get_or_insert(target);
+        let step = self.dt / 0.26;
+        *power += (target - *power).clamp(-step, step);
+        if !muted {
+            self.push(frame);
+        } else if *power == 0. {
+            self.trail.clear();
+        }
+    }
+
     // The output visualizer draws the last second and a half of stereo energy.
     pub fn push(&mut self, frame: &Frame) {
         self.levels.get_mut().clear();
@@ -83,10 +104,31 @@ impl Meter {
                 let carry = (-dt / 0.013).exp().min(0.08);
                 stereo.drive += (previous.drive - stereo.drive) * carry;
             }
-            // Peak readouts fall at 24 dB/s, independently of the waves.
-            let decay = 10_f32.powf(-1.2 * dt);
-            for (peak, old) in stereo.peaks.iter_mut().zip(previous.peaks) {
-                *peak = peak.max(old * decay);
+            // Give the bar a fast release and hold just its brightest segment
+            // before letting that fall at 24 dB/s alongside the readout.
+            for side in 0..2 {
+                let peak = stereo.peaks[side];
+                stereo.bars[side] = peak.max(previous.bars[side] * (-dt / 0.085).exp());
+                if peak < previous.peaks[side] {
+                    let left = previous.hold[side] - dt;
+                    stereo.hold[side] = left.max(0.);
+                    stereo.peaks[side] =
+                        peak.max(previous.peaks[side] * 10_f32.powf(1.2 * left.min(0.)));
+                }
+                let recent = self
+                    .trail
+                    .iter()
+                    .rev()
+                    .take_while(|(at, _)| now.duration_since(*at).as_secs_f32() < 0.24);
+                let mut low = previous.levels[side];
+                let mut triggered = false;
+                for (at, sample) in recent {
+                    triggered |= sample.attack[side];
+                    if now.duration_since(*at).as_secs_f32() < 0.12 {
+                        low = low.min(sample.levels[side]);
+                    }
+                }
+                stereo.attack[side] = !triggered && stereo.levels[side] - low > 0.23;
             }
             for (level, old) in stereo.levels.iter_mut().zip(previous.levels) {
                 let response = if *level > old { 0.025 } else { 0.13 };
@@ -390,6 +432,7 @@ fn cone_eases_the_hit_and_stops_while_meters_still_hold_it() {
     assert!(hit.drive < 0.);
     assert!((0.90..1.).contains(&(hit.drive / target)));
     assert_eq!(hit.peaks, [0.25, 0.75]);
+    assert_eq!(hit.attack, [true, true]);
 
     *time -= tick;
     for channel in &mut frame.channels {
@@ -398,5 +441,17 @@ fn cone_eases_the_hit_and_stops_while_meters_still_hold_it() {
     meter.push(&frame);
     let (_, quiet) = meter.trail.back().unwrap();
     assert_eq!(quiet.drive, 0.);
-    assert!(quiet.levels[1] > 0. && quiet.peaks[1] > 0.);
+    assert!(quiet.levels[1] > 0. && quiet.bars[1] < quiet.peaks[1]);
+    assert_eq!(quiet.peaks[1], 0.75);
+    assert_eq!(quiet.attack, [false, false]);
+
+    meter.dt = 0.13;
+    meter.output(&frame, false);
+    meter.output(&frame, true);
+    assert_eq!(meter.power, Some(0.5));
+    assert!(!meter.trail.is_empty());
+    meter.output(&frame, true);
+    assert!(meter.trail.is_empty());
+    meter.output(&frame, false);
+    assert_eq!(meter.trail.back().unwrap().1.peaks, [0., 0.]);
 }

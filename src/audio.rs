@@ -1,6 +1,7 @@
 use serde::Deserialize;
 use std::{
-    sync::{Arc, Mutex},
+    collections::HashMap,
+    sync::{Arc, Mutex, mpsc},
     time::Instant,
 };
 #[derive(Clone, Deserialize)]
@@ -26,11 +27,22 @@ impl Default for Frame {
         }
     }
 }
+type Sources = HashMap<String, Vec<u32>>;
+
+#[derive(Default)]
+struct AppMeters {
+    history: HashMap<String, [f32; 8]>,
+    updated: Option<Instant>,
+}
+
 #[derive(Default)]
 pub struct Capture {
     child: Option<std::process::Child>,
     frame: Arc<Mutex<(Frame, Option<Instant>)>>,
     attempted: bool,
+    meters: Arc<Mutex<AppMeters>>,
+    sources: Sources,
+    requests: Option<mpsc::Sender<Sources>>,
 }
 impl Capture {
     pub fn update(&mut self, enabled: bool) {
@@ -49,10 +61,40 @@ impl Capture {
             };
         }
     }
+    // Only observe the visible apps. Send a complete replacement when a
+    // process joins or leaves, including an empty set on leaving Sound.
+    pub(crate) fn monitor_apps(&mut self, channels: &[crate::control::mixer::Channel]) {
+        let Some(requests) = &self.requests else {
+            return;
+        };
+        let apps = channels
+            .iter()
+            .filter(|c| c.level != 0)
+            .map(|c| &c.source)
+            .filter(|s| !s.objects.is_empty());
+        if self.sources.len() == apps.clone().count()
+            && apps
+                .clone()
+                .all(|s| self.sources.get(&s.key) == Some(&s.objects))
+        {
+            return;
+        }
+        self.sources = apps.map(|s| (s.key.clone(), s.objects.clone())).collect();
+        let _ = requests.send(self.sources.clone());
+    }
+
+    pub(crate) fn peaks(&self, key: &str) -> Option<[f32; 8]> {
+        let meters = self.meters.lock().unwrap();
+        if meters.updated?.elapsed().as_millis() > 350 {
+            return None;
+        }
+        meters.history.get(key).copied()
+    }
+
     #[cfg(target_os = "macos")]
     fn start(&mut self) -> Result<(), String> {
         use std::{
-            io::{BufRead, BufReader},
+            io::{BufRead, BufReader, Write},
             os::unix::fs::PermissionsExt,
             process::{Command, Stdio},
         };
@@ -75,7 +117,25 @@ impl Capture {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
+        let mut stdin = child.stdin.take().unwrap();
+        let (tx, rx) = mpsc::channel::<Sources>();
+        self.requests = Some(tx);
+        std::thread::spawn(move || {
+            while let Ok(sources) = rx.recv() {
+                let sources = rx.try_iter().last().unwrap_or(sources);
+                if serde_json::to_writer(&mut stdin, &sources).is_err()
+                    || stdin.write_all(b"\n").is_err()
+                {
+                    break;
+                }
+            }
+        });
+        #[derive(Deserialize)]
+        struct Report {
+            peaks: HashMap<String, f32>,
+        }
         let stdout = child.stdout.take().unwrap();
+        let meters = self.meters.clone();
         let state = self.frame.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -90,6 +150,15 @@ impl Capture {
                         continue;
                     }
                     *state.lock().unwrap() = (frame, Some(Instant::now()));
+                } else if let Ok(Report { peaks }) = serde_json::from_str::<Report>(&line) {
+                    let mut meters = meters.lock().unwrap();
+                    meters.history.retain(|key, _| peaks.contains_key(key));
+                    for (key, peak) in peaks {
+                        let history = meters.history.entry(key).or_default();
+                        history.rotate_left(1);
+                        history[7] = peak;
+                    }
+                    meters.updated = Some(Instant::now());
                 }
             }
         });
@@ -114,7 +183,9 @@ impl Capture {
             return;
         }
         if let Some(mut child) = self.child.take() {
-            child.stdin.take();
+            self.requests = None;
+            self.sources.clear();
+            self.meters = Default::default();
             let start = Instant::now();
             while start.elapsed().as_millis() < 300 {
                 if child.try_wait().ok().flatten().is_some() {

@@ -614,97 +614,117 @@ fn battery(v: Option<u8>) -> String {
     value(v, |v| format!("{v}%"))
 }
 fn sound(b: &mut Buffer, r: Rect, a: &mut App) {
+    // Keep the driver centred and stable as apps start and stop. On the
+    // smallest terminal leave room for two mixer rows and one device.
+    let height = (r.height / 4 + 2).clamp(if r.height >= 16 { 7 } else { 5 }, 14);
+    let top = r.height - height;
+    output::draw(b, row(r, 0, top), a);
+    let width = (r.width / 3).clamp(29, 40).min(r.width - 31);
+    let (devices, mixer) = split(row(r, top, height), width);
+    audio_devices(b, devices, a);
+    mixer::draw(b, mixer, a);
+}
+
+fn audio_devices(b: &mut Buffer, r: Rect, a: &mut App) {
     let t = a.theme.clone();
-    let (sidebar, stage) = split(r, if r.width >= 100 { 34 } else { 25 });
-    let list = frame(
-        b,
-        sidebar,
-        "AUDIO ROUTING",
-        "",
-        !a.control.mixer.focused,
-        &t,
-    );
-    button(b, list, 0, 0, "[o output]", C::Output, a);
-    button(b, list, 12, 0, "[i input]", C::Input, a);
-    line(
-        b,
-        list,
-        2,
-        if a.control.input {
-            "INPUT DEVICES"
-        } else {
-            "OUTPUT DEVICES"
-        },
-        t.muted,
-    );
-    let devices = a.control.audio_devices();
-    let visible = list.height.saturating_sub(5) as usize / 3;
-    let start = a
-        .control
-        .audio_index
-        .saturating_sub(visible.saturating_sub(1));
-    for (i, d) in devices.iter().enumerate().skip(start).take(visible) {
-        let rr = row(list, 4 + (i - start) as u16 * 3, 3);
-        if i == a.control.audio_index && !a.control.mixer.focused {
-            b.set_style(rr, Style::new().bg(t.substrate));
-        }
-        text(
-            b,
-            rr,
-            0,
-            0,
-            truncate(&d.name, rr.width as usize),
-            if i == a.control.audio_index && !a.control.mixer.focused {
-                t.bright
+    let focused = !a.control.mixer.focused;
+    let input = a.control.input;
+    let total = a.control.audio_devices().len();
+    let stride = if r.height >= 9 && total <= (r.height as usize - 3) / 3 {
+        3
+    } else {
+        2
+    };
+    let visible = ((r.height - 3) / stride) as usize;
+    let index = a.control.audio_index.min(total.saturating_sub(1));
+    let counter = if total > visible {
+        format!("{} / {total}", index + 1)
+    } else {
+        String::new()
+    };
+    let list = frame(b, r, "DEVICES", &counter, focused, &t);
+    for (x, label, action, active) in [
+        (0, " Output ", C::Output, !input),
+        (8, " Input ", C::Input, input),
+    ] {
+        button(b, list, x, 0, label, action, a);
+        let tab = Rect::new(list.x + x, list.y, label.len() as u16, 1);
+        b.set_style(
+            tab,
+            if active {
+                Style::new().bg(t.substrate).fg(t.bright).bold()
             } else {
-                t.text
+                Style::new().fg(t.muted)
             },
         );
-        let selected = if a.control.input {
-            d.default_input
+    }
+    button(b, list, list.width - 5, 0, " Set ", C::Activate, a);
+    if total == 0 {
+        line(b, list, 2, "No devices available", t.muted);
+        return;
+    }
+    let start = index.saturating_sub(visible - 1);
+    let ascii = a.cfg.ui.glyphs == "ascii";
+    for (i, d) in a
+        .control
+        .audio_devices()
+        .into_iter()
+        .enumerate()
+        .skip(start)
+        .take(visible)
+    {
+        let rr = row(list, (i - start + 1) as u16 * stride - 1, 2);
+        let selected = i == index && focused;
+        if selected {
+            b.set_style(rr, Style::new().bg(t.substrate));
+        }
+        let (active, channels) = if input {
+            (d.default_input, d.inputs)
         } else {
-            d.default_output
+            (d.default_output, d.outputs)
         };
+        let mark = match (active, ascii) {
+            (true, true) => "*",
+            (false, true) => "o",
+            (true, false) => "●",
+            (false, false) => "○",
+        };
+        text(b, rr, 0, 0, mark, if active { t.cpu } else { t.muted });
         text(
             b,
             rr,
+            2,
             0,
-            1,
-            format!(
-                "{}  {}ch  {}kHz",
-                if selected { "● default" } else { "○ idle" },
-                if a.control.input { d.inputs } else { d.outputs },
-                value(d.sample_rate, |s| format!("{:.0}", s / 1000.))
-            ),
-            if selected { t.cpu } else { t.muted },
+            truncate(&d.name, rr.width as usize - 2),
+            if selected { t.bright } else { t.text },
         );
-        if !a.control.input {
-            let delay = d
-                .output_latency_ms
-                .map_or_else(|| "N/A".into(), |ms| format!("≈{ms:.1} ms"));
-            line(b, rr, 2, format!("Audio delay {delay}"), t.muted);
+        let channels = match channels {
+            1 => "Mono".into(),
+            2 => "Stereo".into(),
+            n => format!("{n}ch"),
+        };
+        let rate = value(d.sample_rate, |s| {
+            format!("{} kHz", (s / 100.).round() / 10.)
+        });
+        let delay = if input {
+            String::new()
+        } else {
+            d.output_latency_ms
+                .map_or_else(|| "N/A".into(), |ms| format!("≈{ms:.1} ms"))
+        };
+        let mut details = if input {
+            format!("{channels} · {rate}")
+        } else if rr.width >= 29 {
+            format!("{channels} · {rate} · {delay}")
+        } else {
+            format!("{channels} {} {delay}", rate.replace(' ', ""))
+        };
+        if details.chars().count() > (rr.width - 2) as usize {
+            details = format!("{rate} · {delay}");
         }
+        text(b, rr, 2, 1, details, t.muted);
         a.hitmap.add(rr, 10, Hit::ControlSelect(i));
     }
-    let rows = a.control.mixer.rows.len().min(7) as u16;
-    let mix_height = (6 + rows * 2).min((stage.height / 2).clamp(6, 20));
-    let master = row(stage, 0, stage.height - mix_height);
-    let apps = row(stage, master.height, mix_height);
-    output::draw(b, master, a);
-    mixer::draw(b, apps, a);
-    button(
-        b,
-        list,
-        0,
-        list.height.saturating_sub(1),
-        if a.control.mixer.focused {
-            "[set device]"
-        } else {
-            "[Enter set device]"
-        },
-        C::Activate,
-        a,
-    );
 }
 fn album(b: &mut Buffer, r: Rect, image: Option<&image::RgbImage>, a: &App) {
     if r.is_empty() {

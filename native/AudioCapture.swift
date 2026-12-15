@@ -9,19 +9,23 @@ func emit(_ object: [String: Any]) {
 func check(_ status: OSStatus, _ operation: String) throws {
     if status != noErr { throw NSError(domain: "\(operation) failed (\(status)). Allow Overseer Audio in System Settings → Privacy & Security → Screen & System Audio Recording, then toggle capture off/on.", code: Int(status)) }
 }
-if #available(macOS 14.2, *) {
-    var tap: AudioObjectID = 0
-    var device: AudioObjectID = 0
-    var io: AudioDeviceIOProcID?
-    func cleanup() {
+// Both the system trace and app meters are input-only observers. Neither
+// owns a playback device or participates in the mixer's gain path.
+@available(macOS 14.2, *)
+final class AudioTap {
+    private var tap: AudioObjectID = 0
+    private var device: AudioObjectID = 0
+    private var io: AudioDeviceIOProcID?
+
+    deinit {
         if device != 0 {
             if let io { AudioDeviceStop(device, io); AudioDeviceDestroyIOProcID(device, io) }
             AudioHardwareDestroyAggregateDevice(device)
         }
         if tap != 0 { AudioHardwareDestroyProcessTap(tap) }
     }
-    do {
-        let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+
+    func start(_ desc: CATapDescription, _ callback: @escaping AudioDeviceIOBlock) throws {
         desc.name = "Overseer Audio"
         desc.isPrivate = true
         desc.muteBehavior = .unmuted
@@ -41,10 +45,46 @@ if #available(macOS 14.2, *) {
             kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: desc.uuid.uuidString, kAudioSubTapDriftCompensationKey: true]]
         ]
         try check(AudioHardwareCreateAggregateDevice(config as CFDictionary, &device), "Create capture device")
+        try check(AudioDeviceCreateIOProcIDWithBlock(&io, device, nil, callback), "Create audio callback")
+        try check(AudioDeviceStart(device, io), "Start capture")
+    }
+}
+
+final class Peak {
+    private let lock = NSLock()
+    private var maximum: Float?
+
+    func add(_ input: UnsafePointer<AudioBufferList>) {
+        var peak: Float = 0
+        var sampled = false
+        for buffer in UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input)) {
+            guard let data = buffer.mData, buffer.mDataByteSize >= 4 else { continue }
+            sampled = true
+            let samples = data.assumingMemoryBound(to: Float.self)
+            for i in 0..<(Int(buffer.mDataByteSize) / 4) where samples[i].isFinite {
+                peak = max(peak, abs(samples[i]))
+            }
+        }
+        guard sampled, lock.try() else { return }
+        maximum = max(maximum ?? 0, min(1, peak))
+        lock.unlock()
+    }
+
+    func take() -> Float? {
+        lock.lock()
+        defer { maximum = nil; lock.unlock() }
+        return maximum
+    }
+}
+
+if #available(macOS 14.2, *) {
+    do {
+        let system = AudioTap()
+        let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
         let lock = NSLock()
         var latest = [[Float]](repeating: [Float](repeating: 0, count: 64), count: 2)
         var received = false
-        try check(AudioDeviceCreateIOProcIDWithBlock(&io, device, nil) { _, input, _, _, _ in
+        try system.start(desc) { _, input, _, _, _ in
             // No allocation, I/O or waiting on the real-time audio thread.
             guard lock.try() else { return }
             defer { lock.unlock() }
@@ -69,12 +109,17 @@ if #available(macOS 14.2, *) {
                 }
             }
             received = sampled
-        }, "Create audio callback")
-        try check(AudioDeviceStart(device, io), "Start capture")
+        }
         emit(["status": "Waiting for audio / macOS permission"])
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now(), repeating: .microseconds(16_667), leeway: .milliseconds(1))
+        var meters: [String: Peak] = [:]
+        var tick = 0
         timer.setEventHandler {
+            tick = (tick + 1) % 4
+            if tick == 0 && !meters.isEmpty {
+                emit(["peaks": meters.compactMapValues { $0.take() }])
+            }
             lock.lock()
             let frame = latest.map { $0.map { $0 } }
             let ready = received
@@ -84,14 +129,34 @@ if #available(macOS 14.2, *) {
         }
         timer.resume()
         DispatchQueue.global().async {
-            while !FileHandle.standardInput.availableData.isEmpty {}
-            DispatchQueue.main.async { timer.cancel(); cleanup(); exit(0) }
+            // Keep HAL setup and teardown off the waveform timer. Reuse taps
+            // across unchanged app groups, even when the mixer order changes.
+            var active: [String: (ids: [AudioObjectID], tap: AudioTap, peak: Peak)] = [:]
+            while let line = readLine() {
+                guard let groups = try? JSONDecoder().decode([String: [AudioObjectID]].self, from: Data(line.utf8)) else { continue }
+                active = active.filter { groups[$0.key] == $0.value.ids }
+                for (key, ids) in groups where active[key] == nil && !ids.isEmpty {
+                    let observer = AudioTap()
+                    let peak = Peak()
+                    do {
+                        try observer.start(CATapDescription(stereoMixdownOfProcesses: ids)) { _, input, _, _, _ in
+                            peak.add(input)
+                        }
+                        active[key] = (ids, observer, peak)
+                    } catch { continue } // A process may have exited since discovery.
+                }
+                let next = active.mapValues { $0.peak }
+                DispatchQueue.main.async { meters = next }
+            }
+            active.removeAll()
+            DispatchQueue.main.async {
+                timer.cancel()
+                CFRunLoopStop(CFRunLoopGetMain())
+            }
         }
-        RunLoop.main.run()
-        cleanup()
+        withExtendedLifetime(system) { CFRunLoopRun() }
     } catch {
         emit(["status": (error as NSError).domain])
-        cleanup()
         exit(1)
     }
 } else {
