@@ -563,6 +563,17 @@ fn hints(b: &mut ratatui::buffer::Buffer, r: Rect, a: &mut App, size: SizeClass)
         h = h.replace("   x case", "");
     }
     if a.screen == Screen::Teardown && a.layers.is_empty() && !a.searching && !a.boot {
+        #[cfg(target_os = "macos")]
+        if a.demo.is_none()
+            && a.cursor.is_none()
+            && let Some(label) = a.mx_button.label()
+        {
+            if size == SizeClass::Compact && a.zoom.is_none() && r.width < 74 {
+                h = format!("Tab select   b MX {label}   c caffeinate   m cells   ? help");
+            } else {
+                h = h.replacen("   ", &format!("   b MX {label}   "), 1);
+            }
+        }
         if !h.contains("c caffeinate") {
             h.push_str("   c caffeinate");
         }
