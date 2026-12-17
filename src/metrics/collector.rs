@@ -724,6 +724,11 @@ fn read_battery() -> Avail<Battery> {
     else {
         return Avail::NoHardware("AC powered".into());
     };
+    battery_from_plist(d)
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn battery_from_plist(d: &plist::Dictionary) -> Avail<Battery> {
     let n = |k: &str| {
         d.get(k).and_then(|v| {
             v.as_signed_integer()
@@ -736,16 +741,25 @@ fn read_battery() -> Avail<Battery> {
         return Avail::Failed("battery capacity unreadable".into());
     };
     let max = n("MaxCapacity").unwrap_or(100.).max(1.);
-    let watts = match (n("Voltage"), n("Amperage")) {
-        (Some(v), Some(a)) => {
-            let signed = if a > i64::MAX as f64 {
-                (a as u64 as i64) as f64
-            } else {
-                a
-            };
-            Avail::Ok((v * signed / 1_000_000.) as f32)
-        }
+    // ioreg can encode a negative current as an unsigned 64-bit integer.
+    // Recover the sign before converting to float or small discharges round away.
+    let amps_ma = d.get("Amperage").and_then(|v| {
+        v.as_signed_integer()
+            .or_else(|| v.as_unsigned_integer().map(|a| a as i64))
+    });
+    let watts = match (n("Voltage"), amps_ma) {
+        (Some(v), Some(a)) if v > 0. => Avail::Ok((v * a as f64 / 1_000_000.) as f32),
         _ => Avail::Unsupported("pack power unavailable".into()),
+    };
+    let charging = b("IsCharging");
+    let ac = b("ExternalConnected");
+    let valid_time = |key| n(key).filter(|v| (1.0..65535.0).contains(v));
+    let minutes = if charging {
+        valid_time("TimeRemaining").or_else(|| valid_time("AvgTimeToFull"))
+    } else if !ac || amps_ma.is_some_and(|a| a < 0) {
+        valid_time("TimeRemaining").or_else(|| valid_time("AvgTimeToEmpty"))
+    } else {
+        None
     };
     let nested = |key: &str| {
         d.get("BatteryData")
@@ -768,15 +782,14 @@ fn read_battery() -> Avail<Battery> {
     };
     Avail::Ok(Battery {
         percent: (current / max * 100.).clamp(0., 100.) as f32,
-        charging: b("IsCharging"),
-        ac: b("ExternalConnected"),
+        charging,
+        ac,
         watts,
         health,
         cycles: n("CycleCount")
             .map(|n| Avail::Ok(n as u32))
             .unwrap_or(Avail::Unsupported("cycles unavailable".into())),
-        minutes: n("TimeRemaining")
-            .filter(|n| *n >= 0. && *n < 65535.)
+        minutes: minutes
             .map(|n| Avail::Estimated(n as u32))
             .unwrap_or(Avail::Unsupported("time unavailable".into())),
     })
@@ -892,6 +905,29 @@ fn process_usage(_: u32) -> Option<(u64, u64)> {
 #[cfg(test)]
 mod topology_tests {
     use super::*;
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn pack_power_preserves_discharge_current_and_uses_directional_time() {
+        let mut d = plist::Dictionary::new();
+        d.insert("CurrentCapacity".into(), 80.into());
+        d.insert("Voltage".into(), 12000.into());
+        d.insert("Amperage".into(), ((-750_i64) as u64).into());
+        d.insert("TimeRemaining".into(), 65535.into());
+        d.insert("AvgTimeToEmpty".into(), 125.into());
+        d.insert("AvgTimeToFull".into(), 35.into());
+        let read = |d: &plist::Dictionary| {
+            let pack = battery_from_plist(d);
+            let pack = pack.value().unwrap();
+            (pack.watts.value().copied(), pack.minutes.value().copied())
+        };
+        assert_eq!(read(&d), (Some(-9.), Some(125)));
+        d.insert("ExternalConnected".into(), true.into());
+        d.insert("Amperage".into(), 0.into());
+        assert_eq!(read(&d), (Some(0.), None));
+        d.insert("IsCharging".into(), true.into());
+        d.insert("Amperage".into(), 1500.into());
+        assert_eq!(read(&d), (Some(18.), Some(35)));
+    }
     #[cfg(target_os = "macos")]
     #[test]
     fn advertised_storage_uses_the_internal_apple_ssd_model() {

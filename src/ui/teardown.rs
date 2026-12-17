@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     app::{App, Part},
-    metrics::ports::PortKind,
+    metrics::{Battery, Tier, ports::PortKind},
 };
 use ratatui::{
     buffer::Buffer,
@@ -112,7 +112,7 @@ struct CellFlow {
     index: usize,
     charging: bool,
 }
-fn cell_flow(battery: Option<&crate::metrics::Battery>) -> Option<CellFlow> {
+fn cell_flow(battery: Option<&Battery>) -> Option<CellFlow> {
     let battery = battery?;
     if !battery.percent.is_finite() {
         return None;
@@ -264,8 +264,14 @@ impl Layout {
         let power_y = data_y + 1;
         let battery_top = power_y + 2;
         let battery_h = c.bottom().saturating_sub(battery_top + 1);
-        components[8].y = battery_top + 1;
-        components[8].height = battery_h.saturating_sub(1);
+        // Reclaim the top inset on short boards to keep the flow arrows visible.
+        let inset = u16::from(battery_h > 7);
+        components[8].y = battery_top + inset;
+        components[8].height = battery_h.saturating_sub(inset);
+        if components[8].width < 7 {
+            components[8].x = c.x + c.width / 2 - 3;
+            components[8].width = 7;
+        }
         let mut cells = std::array::from_fn(|i| {
             // Cell numbers and configured telemetry slots follow screen order as well.
             let mut r = to_cells(CELLS[i], c, false);
@@ -700,31 +706,7 @@ fn physical(b: &mut Buffer, c: Rect, available: Rect, a: &mut App) {
                     }),
                     t.muted,
                 );
-                let phase = if a.motion == crate::motion::Motion::Full {
-                    a.anim.phases.get("ambient").copied().unwrap_or(0.)
-                } else {
-                    0.
-                };
-                let center = inside.width / 2;
-                for y in (4..inside.height).step_by(2) {
-                    for distance in (0..=center.saturating_sub(1)).step_by(3) {
-                        let lit = ((distance + y * 3) as f32 * 0.07 - phase).rem_euclid(1.) < 0.1;
-                        for x in [center - distance, center + distance] {
-                            text(
-                                b,
-                                inside,
-                                x,
-                                y,
-                                "·",
-                                if lit {
-                                    blend(t.cpu, t.panel, 0.65)
-                                } else {
-                                    t.substrate
-                                },
-                            );
-                        }
-                    }
-                }
+                core_map(b, row(inside, 4, inside.height), &s.tiers, &t, ascii);
             }
             Part::Memory => {
                 memory_banks(
@@ -805,20 +787,29 @@ fn physical(b: &mut Buffer, c: Rect, available: Rect, a: &mut App) {
                     }
                 });
                 side_text(b, inside, c, 2, capacity, t.disk);
+                if let Some(&(used, total)) =
+                    s.disk_capacity.value().filter(|(_, total)| *total > 0)
+                {
+                    // On short boards the bottom border doubles as the gauge.
+                    let filled = (used as f64 / total as f64 * inside.width as f64).round() as u16;
+                    let (full, empty) = if ascii { ('#', '-') } else { ('━', '─') };
+                    for x in 0..inside.width {
+                        let (glyph, color) = if x < filled {
+                            (full, t.disk)
+                        } else {
+                            (empty, t.wire)
+                        };
+                        b[(inside.x + x, inside.y + 3)]
+                            .set_char(glyph)
+                            .set_fg(color);
+                    }
+                }
             }
             Part::Battery => {
-                side_text(
-                    b,
-                    inside,
-                    c,
-                    0,
-                    s.battery
-                        .value()
-                        .map_or("N/A".into(), |v| format!("{:.0}%", v.percent)),
-                    t.battery,
-                );
-                let flow = cell_flow(s.battery.value());
-                let count = inside.height.saturating_sub(2);
+                let pack = s.battery.value();
+                let start = pack_readings(b, inside, c, pack, &t);
+                let flow = cell_flow(pack);
+                let count = inside.height.saturating_sub(start);
                 // One missing arrow advances every ~0.8 s, including a beat off either end.
                 let step = a.anim.phases.get("bms").copied().unwrap_or(0.) as u16 % (count + 1);
                 let gap = if flow.is_some_and(|f| f.charging) {
@@ -839,7 +830,7 @@ fn physical(b: &mut Buffer, c: Rect, available: Rect, a: &mut App) {
                         Some(_) => "↑",
                         None => "│",
                     };
-                    side_text(b, inside, c, y + 2, arrow, t.battery);
+                    side_text(b, inside, c, y + start, arrow, t.battery);
                 }
             }
             Part::Network => {
@@ -1052,6 +1043,83 @@ fn physical(b: &mut Buffer, c: Rect, available: Rect, a: &mut App) {
     edge_ports(b, c, a, mirror);
     device_labels(b, c, available, a, mirror);
 }
+fn core_map(b: &mut Buffer, r: Rect, tiers: &[Tier], t: &Theme, ascii: bool) {
+    let rows = tiers.len() as u16;
+    let longest = tiers.iter().map(|tier| tier.cores.len()).max().unwrap_or(0) as u16;
+    if longest == 0 || r.height < rows || r.width < longest + 2 {
+        return;
+    }
+    // Keep one column per core, separating them when the chip is wide enough.
+    let stride = if r.width > longest * 2 { 2 } else { 1 };
+    let span = 2 + (longest - 1) * stride + 1;
+    let left = (r.width - span) / 2;
+    let height = if r.height > rows * 2 && !ascii { 2 } else { 1 };
+    let gap = u16::from(r.height >= rows * (height + 1));
+    let top = (r.height - (rows * height + (rows - 1) * gap)).div_ceil(2);
+    for (i, tier) in tiers.iter().enumerate() {
+        let base = top + i as u16 * (height + gap) + height - 1;
+        let color = if tier.label == "E" {
+            blend(t.cpu, t.text, 0.45)
+        } else {
+            t.cpu
+        };
+        text(b, r, left, base, truncate(&tier.label, 1), color);
+        let offset = (longest - tier.cores.len() as u16) * stride / 2;
+        for (j, core) in tier.cores.iter().enumerate() {
+            let x = left + 2 + offset + j as u16 * stride;
+            let active = core.active.clamp(0., 1.);
+            let units = (active * f32::from(height * 8)).round() as u16;
+            for dy in 0..height {
+                let level = units.saturating_sub(8 * dy).min(8) as usize;
+                let glyph = if ascii {
+                    b".:-=+*#%@"[level] as char
+                } else {
+                    ['·', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'][level]
+                };
+                let fg = if level == 0 { t.muted } else { color };
+                b[(r.x + x, r.y + base - dy)]
+                    .set_char(if dy > 0 && level == 0 { ' ' } else { glyph })
+                    .set_bg(t.substrate)
+                    .set_fg(fg);
+            }
+        }
+    }
+}
+
+fn pack_readings(b: &mut Buffer, r: Rect, c: Rect, pack: Option<&Battery>, t: &Theme) -> u16 {
+    let Some(pack) = pack else {
+        side_text(b, r, c, 0, "N/A", t.muted);
+        return r.height;
+    };
+    side_text(b, r, c, 0, format!("{:.0}%", pack.percent), t.battery);
+    let mut y = 1;
+    if let Some(&watts) = pack.watts.value().filter(|w| w.is_finite()) {
+        let mut power = if watts.abs() < 0.05 {
+            "0.0W".into()
+        } else {
+            format!("{watts:+.1}W")
+        };
+        if power.len() > r.width as usize {
+            power = format!("{watts:+.0}W");
+        }
+        side_text(b, r, c, y, power, t.battery);
+        y += 1;
+    }
+    if let Some(&minutes) = pack.minutes.value().filter(|&&m| m > 0 && m < 65535) {
+        let hours = format!("~{}h{:02}m", minutes / 60, minutes % 60);
+        let time = if minutes >= 60 && hours.len() <= r.width as usize {
+            hours
+        } else if minutes < 1000 {
+            format!("~{minutes}m")
+        } else {
+            format!("~{}h", (minutes + 30) / 60)
+        };
+        side_text(b, r, c, y, time, t.muted);
+        y += 1;
+    }
+    y.max(2)
+}
+
 fn ambient_phase(a: &App) -> f32 {
     if a.motion == crate::motion::Motion::Full {
         a.anim.phases.get("ambient").copied().unwrap_or(0.)
