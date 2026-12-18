@@ -88,6 +88,11 @@ pub struct Bluetooth {
     pub powered: Option<bool>,
     pub devices: Vec<Device>,
 }
+impl Bluetooth {
+    pub fn connected(&self) -> impl Iterator<Item = &Device> {
+        self.devices.iter().filter(|device| device.connected)
+    }
+}
 #[derive(Clone, Debug, Default)]
 pub struct Device {
     pub id: String,
@@ -331,6 +336,17 @@ impl Latency {
             self.samples.pop_front();
         }
     }
+    pub fn loss(&self) -> Option<f64> {
+        let count = self.samples.len();
+        (count > 0).then(|| {
+            let lost = self
+                .samples
+                .iter()
+                .filter(|p| !p.ms.is_some_and(|ms| ms.is_finite() && ms >= 0.))
+                .count();
+            100. * lost as f64 / count as f64
+        })
+    }
     pub fn stats(&self) -> LatencyStats {
         let values: Vec<_> = self
             .samples
@@ -348,9 +364,7 @@ impl Latency {
             mean: (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64),
             jitter: (!differences.is_empty())
                 .then(|| differences.iter().sum::<f64>() / differences.len() as f64),
-            loss: (!self.samples.is_empty()).then(|| {
-                100. * (self.samples.len() - values.len()) as f64 / self.samples.len() as f64
-            }),
+            loss: self.loss(),
             min: values.iter().copied().reduce(f64::min),
             max: values.iter().copied().reduce(f64::max),
             received: values.len(),

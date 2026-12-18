@@ -1,3 +1,4 @@
+pub(crate) mod radios;
 use super::{
     SizeClass,
     kit::*,
@@ -419,7 +420,7 @@ fn outline(
         .border_style(Style::new().fg(color))
         .style(Style::new().bg(t.panel))
         .title_top(
-            Line::from(if r.width as usize >= label.len() + 4 {
+            Line::from(if r.width as usize >= label.width() + 4 {
                 format!(" {label} ")
             } else {
                 truncate(label, r.width.saturating_sub(2) as usize)
@@ -884,6 +885,7 @@ fn physical(b: &mut Buffer, c: Rect, available: Rect, a: &mut App) {
             reticle(b, r, t.bright);
         }
     }
+    radios::draw(b, c, &layout, a);
     for (i, r) in layout.cells.into_iter().enumerate() {
         let selected = a.selection == Some(Part::Cell(i as u8));
         if a.cells {
@@ -1585,7 +1587,9 @@ fn selected(b: &mut Buffer, r: Rect, a: &mut App, part: Part) {
     };
     let inner = frame(b, card, &title, "Enter / z", true, &accent);
     let body = row(inner, 1, inner.height.saturating_sub(1));
-    if p.selection_group() == Part::Fan0 {
+    if matches!(p, Part::Wifi | Part::Bluetooth) {
+        radios::details(b, body, p, a);
+    } else if p.selection_group() == Part::Fan0 {
         super::fan::summary(b, body, &s, a);
     } else if matches!(p, Part::SpeakerLeft | Part::SpeakerRight) {
         super::audio::waveform(b, body, p, a, false);
@@ -1870,6 +1874,9 @@ fn device_labels(b: &mut Buffer, c: Rect, area: Rect, a: &mut App, mirror: bool)
         }
     }
 }
+fn port_lane(c: Rect) -> u16 {
+    grid_x(0.03, c.width).max(5) + 1
+}
 fn wiring(b: &mut Buffer, c: Rect, a: &App, mirror: bool, layout: &Layout) {
     let t = &a.theme;
     let s = a.sample();
@@ -1985,7 +1992,7 @@ fn wiring(b: &mut Buffer, c: Rect, a: &App, mirror: bool, layout: &Layout) {
     for (i, (kind, left, y, label)) in PORTS.iter().enumerate() {
         let left = *left != mirror;
         let y = c.y + (y * c.height as f32).round() as u16;
-        let lane = grid_x(0.03, c.width).max(5) + 1;
+        let lane = port_lane(c);
         // End beneath the label so even a flush lead retains its horizontal bend.
         let edge = if left {
             c.x + label.len() as u16 + 1

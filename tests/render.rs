@@ -144,6 +144,10 @@ fn representative_layouts() {
                 let fans = view.lines().find(|line| line.contains("FAN 0")).unwrap();
                 assert!(fans.find("FAN 0").unwrap() < fans.find("FAN 1").unwrap());
                 let rect = |part| a.parts.iter().find(|(p, _)| *p == part).unwrap().1;
+                for (radio, fan) in [(Part::Wifi, Part::Fan0), (Part::Bluetooth, Part::Fan1)] {
+                    let (r, f) = (rect(radio), rect(fan));
+                    assert!(r.y >= f.bottom() && (f.x..f.right()).contains(&(r.x + r.width / 2)));
+                }
                 for (part, label) in [(Part::SpeakerLeft, 'L'), (Part::SpeakerRight, 'R')] {
                     let r = rect(part);
                     assert_eq!(

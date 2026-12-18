@@ -563,6 +563,12 @@ fn hints(b: &mut ratatui::buffer::Buffer, r: Rect, a: &mut App, size: SizeClass)
         h = h.replace("   x case", "");
     }
     if a.screen == Screen::Teardown && a.layers.is_empty() && !a.searching && !a.boot {
+        if matches!(
+            a.selection,
+            Some(crate::app::Part::Wifi | crate::app::Part::Bluetooth)
+        ) {
+            h = h.replace("g system page", "g Control Center");
+        }
         if !h.contains("c caffeinate") {
             h.push_str("   c caffeinate");
         }

@@ -1,4 +1,4 @@
-//! Control Center is opt-in, live-only, and independent of the telemetry history.
+//! Control Center and the Teardown radio readouts share live, off-thread collectors.
 //! Radio collectors have no mutation interface. Only explicit audio/media actions write state.
 mod data;
 pub mod mixer;
@@ -12,6 +12,12 @@ use std::{
     time::{Duration, Instant},
 };
 use worker::{Job, native, output};
+
+#[derive(Default)]
+struct Refresh {
+    job: Option<Job<Snapshot>>,
+    started: Option<Instant>,
+}
 
 enum Snapshot {
     Wifi(Box<Wifi>),
@@ -97,9 +103,8 @@ pub struct ControlCenter {
     pub message: Option<String>,
     pub model: Option<Arc<models::Mesh>>,
     pub model_note: String,
-    snapshot: Option<Job<Snapshot>>,
-    snapshot_tab: Tab,
-    last_snapshot: Option<Instant>,
+    refresh: [Refresh; 5],
+    pub(crate) bluetooth_since: Instant,
     ping: Option<Job<Option<f64>>>,
     last_ping: Option<Instant>,
     speed_job: Option<Job<SpeedResult>>,
@@ -147,9 +152,8 @@ impl Default for ControlCenter {
             message: None,
             model: None,
             model_note: String::new(),
-            snapshot: None,
-            snapshot_tab: Tab::Wifi,
-            last_snapshot: None,
+            refresh: Default::default(),
+            bluetooth_since: Instant::now(),
             ping: None,
             last_ping: None,
             speed_job: None,
@@ -185,7 +189,7 @@ impl ControlCenter {
             if tab == Tab::Bluetooth {
                 self.reset_pose();
             }
-            self.last_snapshot = None;
+            self.refresh[self.tab.index()].started = None;
             self.message = None;
         }
     }
@@ -367,7 +371,13 @@ impl ControlCenter {
             self.selected_media = None;
         }
     }
-    pub fn tick(&mut self, active: bool, demo: bool, compact_media: bool) {
+    pub fn tick(
+        &mut self,
+        active: bool,
+        demo: bool,
+        compact_media: bool,
+        [wifi, bluetooth]: [bool; 2],
+    ) {
         self.mixer.tick();
         if !demo && (compact_media || (active && self.tab == Tab::NowPlaying)) {
             self.tick_media(compact_media);
@@ -381,20 +391,15 @@ impl ControlCenter {
                 self.message = Some(e);
             }
         }
-        if !active || demo {
-            self.snapshot = None;
-            self.ping = None;
-            self.last_snapshot = None;
-            if !active && self.speed_job.take().is_some() {
-                self.speed_started = None;
-                self.speed_error = Some("Cancelled on leaving Control Center".into());
-            }
-            if demo {
-                self.action = None;
-                self.media_action = None;
-                self.speed_job = None;
-                self.speed_started = None;
-            }
+        if !active && self.speed_job.take().is_some() {
+            self.speed_started = None;
+            self.speed_error = Some("Cancelled on leaving Control Center".into());
+        }
+        if demo {
+            self.action = None;
+            self.media_action = None;
+            self.speed_job = None;
+            self.speed_started = None;
             return;
         }
         if let Some(result) = self.action.as_ref().and_then(Job::poll) {
@@ -408,21 +413,48 @@ impl ControlCenter {
                 }
                 Err(e) => self.message = Some(e),
             }
-            self.last_snapshot = None;
+            self.refresh[self.tab.index()].started = None;
         }
-        if self.snapshot_tab != self.tab {
-            self.snapshot = None;
-            self.last_snapshot = None;
+        // Keep one job per visible source, even when switching between screens.
+        for tab in Tab::ALL {
+            if (active && self.tab == tab)
+                || (wifi && tab == Tab::Wifi)
+                || (bluetooth && tab == Tab::Bluetooth)
+            {
+                self.tick_snapshot(tab);
+            } else {
+                self.refresh[tab.index()] = Refresh::default();
+            }
         }
-        if let Some(result) = self.snapshot.as_ref().and_then(Job::poll) {
-            self.snapshot = None;
+        self.tick_ping(wifi || (active && self.tab == Tab::Wifi));
+        if let Some(result) = self.speed_job.as_ref().and_then(Job::poll) {
+            self.speed_job = None;
+            self.speed_started = None;
+            match result {
+                Ok(result) => {
+                    self.speed = Some(result);
+                    self.speed_error = None;
+                }
+                Err(e) => self.speed_error = Some(e),
+            }
+        }
+        if active && self.tab == Tab::Bluetooth {
+            self.tick_model();
+        }
+    }
+
+    fn tick_snapshot(&mut self, tab: Tab) {
+        let index = tab.index();
+        if let Some(result) = self.refresh[index].job.as_ref().and_then(Job::poll) {
+            self.refresh[index].job = None;
             match result {
                 Ok(s) => {
-                    self.errors[self.tab.index()] = None;
-                    self.updated[self.tab.index()] = Some(Instant::now());
+                    self.errors[index] = None;
+                    self.updated[index] = Some(Instant::now());
                     match s {
                         Snapshot::Wifi(w) => {
                             if self.wifi.interface != w.interface
+                                || self.wifi.ssid != w.ssid
                                 || self.wifi.bssid != w.bssid
                                 || self.wifi.connected != w.connected
                                 || self.wifi.ipv4 != w.ipv4
@@ -430,6 +462,7 @@ impl ControlCenter {
                                 self.ping = None;
                                 self.latency = Latency::default();
                                 self.last_ping = None;
+                                self.ping_error = None;
                                 self.speed = None;
                                 if self.speed_job.take().is_some() {
                                     self.speed_started = None;
@@ -440,6 +473,15 @@ impl ControlCenter {
                             self.wifi = *w;
                         }
                         Snapshot::Bluetooth(bt) => {
+                            // A battery refresh must not restart the three-second page timer.
+                            if !self
+                                .bluetooth
+                                .connected()
+                                .map(|d| &d.id)
+                                .eq(bt.connected().map(|d| &d.id))
+                            {
+                                self.bluetooth_since = Instant::now();
+                            }
                             let old = self.selected_device().map(|d| (d.id.clone(), d.connected));
                             if let Some((id, connected)) = &old {
                                 self.device_index =
@@ -473,24 +515,23 @@ impl ControlCenter {
                         Snapshot::Media(snapshot) => self.update_media_sources(snapshot),
                     }
                 }
-                Err(e) => self.errors[self.tab.index()] = Some(e),
+                Err(e) => self.errors[index] = Some(e),
             }
         }
-        let interval = match self.tab {
+        let interval = match tab {
             Tab::Bluetooth => 5,
             Tab::Sound => 1,
             _ => 3,
         };
-        if self.snapshot.is_none()
-            && self.action.is_none()
-            && self
-                .last_snapshot
+        let refresh = &mut self.refresh[index];
+        if refresh.job.is_none()
+            && (tab != Tab::Sound || self.action.is_none())
+            && refresh
+                .started
                 .is_none_or(|t| t.elapsed() >= Duration::from_secs(interval))
         {
-            let tab = self.tab;
-            self.snapshot_tab = tab;
-            self.last_snapshot = Some(Instant::now());
-            self.snapshot = Some(Job::start(move |cancel| match tab {
+            refresh.started = Some(Instant::now());
+            refresh.job = Some(Job::start(move |cancel| match tab {
                 Tab::Wifi => native(&["wifi".into()], cancel).map(Snapshot::Wifi),
                 Tab::Display => native(&["display".into()], cancel).map(Snapshot::Displays),
                 Tab::Sound => native(&["sound".into()], cancel).map(Snapshot::Sound),
@@ -516,7 +557,15 @@ impl ControlCenter {
                 }
             }));
         }
-        if self.tab == Tab::Wifi {
+    }
+
+    fn tick_ping(&mut self, visible: bool) {
+        if visible
+            && self.wifi.connected
+            && !self.wifi.interface.is_empty()
+            && self.errors[Tab::Wifi.index()].is_none()
+            && self.updated[Tab::Wifi.index()].is_some()
+        {
             if let Some(result) = self.ping.as_ref().and_then(Job::poll) {
                 self.ping = None;
                 match result {
@@ -531,8 +580,7 @@ impl ControlCenter {
                     Err(e) => self.ping_error = Some(e),
                 }
             }
-            if self.wifi.connected
-                && self.ping.is_none()
+            if self.ping.is_none()
                 && self
                     .last_ping
                     .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
@@ -566,20 +614,6 @@ impl ControlCenter {
             }
         } else {
             self.ping = None;
-        }
-        if let Some(result) = self.speed_job.as_ref().and_then(Job::poll) {
-            self.speed_job = None;
-            self.speed_started = None;
-            match result {
-                Ok(result) => {
-                    self.speed = Some(result);
-                    self.speed_error = None;
-                }
-                Err(e) => self.speed_error = Some(e),
-            }
-        }
-        if self.tab == Tab::Bluetooth {
-            self.tick_model();
         }
     }
     fn tick_media(&mut self, compact: bool) {
@@ -710,7 +744,7 @@ impl ControlCenter {
             return;
         }
         if action == ControlAction::Refresh {
-            self.last_snapshot = None;
+            self.refresh[self.tab.index()].started = None;
             self.media_attempted = false;
             self.listener = None;
             return;
@@ -867,7 +901,7 @@ impl ControlCenter {
             self.message = Some("Audio update pending…".into());
             return;
         }
-        self.snapshot = None;
+        self.refresh[Tab::Sound.index()].job = None;
         args.insert(0, "audio".into());
         self.action = Some(Job::start(move |cancel| native(&args, cancel)));
     }
@@ -933,6 +967,11 @@ impl ControlCenter {
                 name: name.into(),
                 connected: [0, 6, 7].contains(&i),
                 kind: "Known device".into(),
+                battery: match i {
+                    6 => Some(58),
+                    7 => Some(76),
+                    _ => None,
+                },
                 left: (i == 0).then_some(94),
                 right: (i == 0).then_some(96),
                 case: (i == 0).then_some(68),

@@ -661,6 +661,12 @@ pub fn detail(b: &mut Buffer, r: Rect, a: &mut App, part: Part, zoom: bool) {
     let mut t = a.theme.clone();
     let p = a.resolve(part);
     t.accent = widgets::tint(p, &t);
+    if matches!(p, Part::Wifi | Part::Bluetooth) {
+        Clear.render(r, b);
+        let inner = frame(b, r, &p.name().to_uppercase(), "Esc back", true, &t);
+        super::teardown::radios::details(b, inner, p, a);
+        return;
+    }
     if matches!(p, Part::SpeakerLeft | Part::SpeakerRight) {
         super::audio::inspector(b, r, p, a);
         return;

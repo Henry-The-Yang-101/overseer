@@ -15,7 +15,8 @@ pub fn tint(p: Part, t: &Theme) -> ratatui::style::Color {
         Part::Ane => t.ane,
         Part::Memory => t.memory,
         Part::Disk => t.disk,
-        Part::Network => t.net,
+        Part::Network | Part::Wifi => t.net,
+        Part::Bluetooth => t.memory,
         Part::Battery | Part::Cell(_) => t.battery,
         _ => t.accent,
     }
@@ -65,6 +66,7 @@ pub fn readout(p: Part, s: &Sample, a: &App) -> String {
             .network
             .value()
             .map_or(s.network.label().into(), |f| f.name.clone()),
+        Part::Wifi | Part::Bluetooth => super::teardown::radios::summary(p, a),
         Part::Cell(_) => String::new(),
         Part::SpeakerLeft | Part::SpeakerRight => super::audio::frame(a).status,
     }
@@ -211,6 +213,7 @@ pub fn content(b: &mut Buffer, r: Rect, p: Part, s: &Sample, a: &App) {
         Part::Fan0 | Part::Fan1 => super::fan::summary(b, r, s, a),
         Part::Battery => battery(b, r, s, a),
         Part::SpeakerLeft | Part::SpeakerRight => super::audio::waveform(b, r, p, a, false),
+        Part::Wifi | Part::Bluetooth => super::teardown::radios::details(b, r, p, a),
         Part::Cell(_) => {}
     }
 }

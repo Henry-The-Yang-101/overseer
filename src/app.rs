@@ -129,6 +129,8 @@ pub enum Part {
     Memory,
     Disk,
     Network,
+    Wifi,
+    Bluetooth,
     Thermal,
     Battery,
     Fan0,
@@ -158,6 +160,8 @@ impl Part {
             Self::Memory => "Unified memory",
             Self::Disk => "Storage",
             Self::Network => "Network",
+            Self::Wifi => "Wi-Fi",
+            Self::Bluetooth => "Bluetooth",
             Self::Thermal => "Thermal system",
             Self::Battery => "Battery",
             Self::Fan0 => "Fan 0",
@@ -190,6 +194,8 @@ impl Part {
             Self::Power => "Σ CPU + GPU + ANE · system power: SMC PSTR",
             Self::Memory => "VM allocation · macOS memory pressure",
             Self::Disk => "Root volume · shared APFS capacity",
+            Self::Wifi => "Wi-Fi link and ICMP probes to 1.1.1.1",
+            Self::Bluetooth => "Connected devices and reported battery levels",
             Self::Network => "Busiest physical interface · receive / transmit",
             Self::Fan0 | Self::Fan1 => "Measured RPM",
             Self::Thermal => "Peak CPU/GPU temperature · macOS thermal state",
@@ -918,10 +924,19 @@ impl App {
     }
     pub fn tick(&mut self, dt: Duration) {
         let compact_media = self.teardown_player_active();
+        let radios = [Part::Wifi, Part::Bluetooth].map(|part| {
+            self.screen == Screen::Teardown
+                && self.cursor.is_none()
+                && self.zoom.map_or_else(
+                    || self.parts.iter().any(|(p, _)| *p == part) || self.selection == Some(part),
+                    |p| p == part,
+                )
+        });
         self.control.tick(
             self.screen == Screen::ControlCenter,
             self.demo.is_some(),
             compact_media,
+            radios,
         );
         if self.caffeinate.expire() {
             self.info("Caffeinate timer finished".into());
@@ -1158,15 +1173,22 @@ impl App {
     }
     pub fn part_order(&self) -> Vec<Part> {
         if self.screen != Screen::Teardown {
-            METRIC_PARTS.to_vec()
-        } else if self.cells {
+            return METRIC_PARTS.to_vec();
+        }
+        let mut parts: Vec<_> = if self.cells {
             (0..6)
                 .map(Part::Cell)
                 .chain([Part::Fan0, Part::Soc, Part::SpeakerLeft, Part::SpeakerRight])
                 .collect()
         } else {
             TEAR_PARTS.to_vec()
+        };
+        if self.parts.iter().any(|(p, _)| *p == Part::Wifi)
+            || (self.zoom.is_some() && self.sample().machine.model == "Mac16,8")
+        {
+            parts.extend([Part::Wifi, Part::Bluetooth]);
         }
+        parts
     }
     pub fn resolve(&self, p: Part) -> Part {
         if let Part::Cell(i) = p {
@@ -1355,7 +1377,13 @@ impl App {
             }
             Action::OpenPartPage => {
                 if let Some(part) = self.selection {
-                    self.act(Action::GoPage(Page::for_part(self.resolve(part))));
+                    match part {
+                        Part::Wifi => self.act(Action::ControlTab(crate::control::Tab::Wifi)),
+                        Part::Bluetooth => {
+                            self.act(Action::ControlTab(crate::control::Tab::Bluetooth))
+                        }
+                        _ => self.act(Action::GoPage(Page::for_part(self.resolve(part)))),
+                    }
                 }
             }
             Action::Loopback => self.cfg.systems.show_loopback = !self.cfg.systems.show_loopback,
@@ -2500,7 +2528,7 @@ pub fn metric(p: Part, s: &Sample) -> f32 {
             .and_then(|f| f.get(if p == Part::Fan0 { 0 } else { 1 }))
             .map_or(0., |f| f.rpm as f32),
         Part::Cell(_) => s.cpu,
-        Part::SpeakerLeft | Part::SpeakerRight => 0.,
+        Part::Wifi | Part::Bluetooth | Part::SpeakerLeft | Part::SpeakerRight => 0.,
     }
 }
 pub fn neighbor(from: Rect, d: Dir, parts: &[(Part, Rect)], aspect: f32) -> Option<Part> {
@@ -2543,7 +2571,9 @@ pub fn metric_available(p: Part, s: &Sample) -> bool {
             .fans
             .value()
             .is_some_and(|fs| fs.len() > if p == Part::Fan0 { 0 } else { 1 }),
-        Part::Cell(_) | Part::SpeakerLeft | Part::SpeakerRight => false,
+        Part::Cell(_) | Part::Wifi | Part::Bluetooth | Part::SpeakerLeft | Part::SpeakerRight => {
+            false
+        }
     }
 }
 
