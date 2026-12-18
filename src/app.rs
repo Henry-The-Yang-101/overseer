@@ -234,8 +234,6 @@ pub enum Action {
     Help,
     Ports,
     Caffeinate,
-    #[cfg(target_os = "macos")]
-    MxButton,
     SystemsInfo,
     Palette,
     GoTo(Screen),
@@ -422,8 +420,6 @@ pub fn map_key(k: KeyEvent, s: Screen) -> Option<Action> {
         Char('3') => Action::GoTo(Screen::ControlCenter),
         Char('g') if s == Screen::Teardown => Action::OpenPartPage,
         Char('c') if s == Screen::Teardown => Action::Caffeinate,
-        #[cfg(target_os = "macos")]
-        Char('b') if s == Screen::Teardown && k.modifiers.is_empty() => Action::MxButton,
         Left if s == Screen::Systems && k.modifiers.contains(KeyModifiers::SHIFT) => {
             Action::Collapse(true)
         }
@@ -528,8 +524,6 @@ pub struct App {
     pub audio: crate::audio::Capture,
     pub(crate) meter: crate::ui::audio::Meter,
     pub caffeinate: crate::caffeinate::Caffeinate,
-    #[cfg(target_os = "macos")]
-    pub(crate) mx_button: crate::logi::MouseButton,
     pub cfg: Config,
     pub screen: Screen,
     pub page: Page,
@@ -658,8 +652,6 @@ impl App {
             audio: crate::audio::Capture::default(),
             meter: Default::default(),
             caffeinate: crate::caffeinate::Caffeinate::default(),
-            #[cfg(target_os = "macos")]
-            mx_button: Default::default(),
             inspect_core: 0,
             playing: false,
             speed: 0,
@@ -924,17 +916,7 @@ impl App {
             key: "info".into(),
         });
     }
-    pub fn refresh_mouse(&mut self) {
-        #[cfg(target_os = "macos")]
-        if self.demo.is_none() {
-            self.mx_button.refresh();
-        }
-    }
     pub fn tick(&mut self, dt: Duration) {
-        #[cfg(target_os = "macos")]
-        if let Some(message) = self.mx_button.poll() {
-            self.info(message);
-        }
         let compact_media = self.teardown_player_active();
         self.control.tick(
             self.screen == Screen::ControlCenter,
@@ -1308,15 +1290,6 @@ impl App {
                 self.layers.push(Layer::Help);
             }
             Action::Ports => self.layers.push(Layer::Ports),
-            #[cfg(target_os = "macos")]
-            Action::MxButton => {
-                if self.screen == Screen::Teardown && self.demo.is_none() && self.cursor.is_none() {
-                    self.mx_button.start();
-                    self.info("MX Master 3S · switching global thumb button…".into());
-                } else {
-                    self.info("Switch the MX button in live Teardown".into());
-                }
-            }
             Action::Caffeinate => {
                 self.caffeinate.expire();
                 if self.caffeinate.is_active() {

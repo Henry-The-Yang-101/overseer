@@ -498,8 +498,6 @@ fn help(b: &mut Buffer, r: Rect, a: &mut App) {
         "Tab selects a part · arrows move across the board · g opens its page",
         "Enter inspect · z zoom · m telemetry cells · L labels · H highlight",
         "o mirror · p ports · c caffeinate · e toggle speaker capture",
-        #[cfg(target_os = "macos")]
-        "b MX Master 3S · global Forward / 1 · restarts Options+ helper",
         "Dashed power lines show an inferred adapter route.",
     ];
     let systems = [

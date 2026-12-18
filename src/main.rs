@@ -193,7 +193,6 @@ fn main() -> anyhow::Result<()> {
     } else {
         None
     };
-    app.refresh_mouse();
     let mouse = app.cfg.ui.mouse;
     let old = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -258,11 +257,7 @@ fn main() -> anyhow::Result<()> {
                     app.on_mouse(m);
                     dirty = true;
                 }
-                Event::FocusGained => {
-                    app.refresh_mouse();
-                    dirty = true;
-                }
-                Event::Resize(..) => dirty = true,
+                Event::Resize(..) | Event::FocusGained => dirty = true,
                 _ => {}
             }
         }
