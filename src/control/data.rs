@@ -92,6 +92,85 @@ impl Bluetooth {
     pub fn connected(&self) -> impl Iterator<Item = &Device> {
         self.devices.iter().filter(|device| device.connected)
     }
+
+    // pmset uses accessory UUIDs, while system_profiler reports Bluetooth addresses.
+    // Require a unique name and hardware ID match in both reports.
+    #[cfg(target_os = "macos")]
+    pub(super) fn fill_batteries(&mut self, bytes: &[u8]) {
+        #[derive(Deserialize)]
+        struct Accessory {
+            #[serde(rename = "Name")]
+            name: String,
+            #[serde(rename = "Vendor ID")]
+            vendor: u32,
+            #[serde(rename = "Product ID")]
+            product: u32,
+            #[serde(rename = "Transport Type")]
+            transport: String,
+            #[serde(rename = "Is Present")]
+            present: Option<bool>,
+            #[serde(rename = "Part Identifier")]
+            part: Option<String>,
+            #[serde(rename = "Current Capacity")]
+            current: u32,
+            #[serde(rename = "Max Capacity")]
+            max: u32,
+        }
+        fn hardware_id(s: &Option<String>) -> Option<u32> {
+            let s = s.as_deref()?.trim();
+            u32::from_str_radix(s.trim_start_matches("0x"), 16).ok()
+        }
+        let Ok(xml) = std::str::from_utf8(bytes) else {
+            return;
+        };
+        // Each power source is a separate XML plist, including the Mac's own battery.
+        let mut levels = std::collections::HashMap::new();
+        for source in xml.split_inclusive("</plist>") {
+            let Ok(b) = plist::from_reader_xml::<_, Accessory>(source.trim().as_bytes()) else {
+                continue;
+            };
+            if !b.transport.starts_with("Bluetooth")
+                || b.present == Some(false)
+                || b.max == 0
+                || b.current > b.max
+            {
+                continue;
+            }
+            let part = b.part.as_deref().unwrap_or("Main");
+            let name = if part == "Case" {
+                b.name.strip_suffix(" Case").unwrap_or(&b.name)
+            } else {
+                &b.name
+            };
+            let mut matches = self.devices.iter().enumerate().filter(|(_, d)| {
+                d.name == name.trim()
+                    && hardware_id(&d.vendor) == Some(b.vendor)
+                    && hardware_id(&d.product) == Some(b.product)
+            });
+            let Some((i, d)) = matches.next() else {
+                continue;
+            };
+            if !d.connected || matches.next().is_some() {
+                continue;
+            }
+            let pct = (100. * f64::from(b.current) / f64::from(b.max)).round() as u8;
+            levels
+                .entry((i, part.to_owned()))
+                .and_modify(|v| *v = None)
+                .or_insert(Some(pct));
+        }
+        for ((i, part), level) in levels {
+            let d = &mut self.devices[i];
+            let field = match part.as_str() {
+                "Main" => &mut d.battery,
+                "Left" => &mut d.left,
+                "Right" => &mut d.right,
+                "Case" => &mut d.case,
+                _ => continue,
+            };
+            *field = field.or(level);
+        }
+    }
 }
 #[derive(Clone, Debug, Default)]
 pub struct Device {
@@ -200,6 +279,32 @@ pub fn bluetooth_json(bytes: &[u8]) -> Result<Bluetooth, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn accessory_power_only_fills_missing_unambiguous_bluetooth_levels() {
+        let mut bt = bluetooth_json(br#"{"SPBluetoothDataType":[{"device_connected":[
+            {"MX Master 3S":{"device_address":"mouse","device_vendorID":"0x046D","device_productID":"0xB034"}}
+        ]}]}"#).unwrap();
+        let mouse = r#"<plist version="1.0"><dict>
+            <key>Name</key><string>MX Master 3S</string>
+            <key>Transport Type</key><string>Bluetooth LE</string>
+            <key>Vendor ID</key><integer>1133</integer><key>Product ID</key><integer>45108</integer>
+            <key>Current Capacity</key><integer>40</integer><key>Max Capacity</key><integer>100</integer>
+        </dict></plist>"#;
+        bt.fill_batteries(mouse.repeat(2).as_bytes());
+        assert_eq!(bt.devices[0].battery, None);
+        let other = mouse.replace("45108", "45109");
+        bt.fill_batteries(format!("{other}\n{mouse}").as_bytes());
+        assert_eq!(bt.devices[0].battery, Some(40));
+        bt.devices[0].battery = Some(0);
+        bt.fill_batteries(mouse.as_bytes());
+        assert_eq!(bt.devices[0].battery, Some(0));
+        bt.devices[0].battery = None;
+        bt.devices[0].connected = false;
+        bt.fill_batteries(mouse.as_bytes());
+        assert_eq!(bt.devices[0].battery, None);
+    }
 
     #[test]
     fn radio_measurements_preserve_missing_values_and_loss() {

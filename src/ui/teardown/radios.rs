@@ -13,6 +13,10 @@ pub(super) fn draw(b: &mut Buffer, c: Rect, layout: &Layout, a: &mut App) {
     if width < 9 {
         return;
     }
+    // Center the narrower modules in the existing gaps without squeezing compact readings.
+    let padding = (width.saturating_sub(12) / 4).min(2);
+    let inset = inset + padding;
+    let width = width - 2 * padding;
     for (p, x) in [
         (Part::Wifi, c.x + inset),
         (Part::Bluetooth, c.right() - inset - width),
@@ -26,10 +30,14 @@ pub(super) fn draw(b: &mut Buffer, c: Rect, layout: &Layout, a: &mut App) {
             let age = a.control.bluetooth_since.elapsed().as_secs_f32();
             color = blend(color, a.theme.bright, (1. - age * 1.5).max(0.));
         }
-        let title = if p == Part::Wifi {
+        let title = if !a.cfg.teardown.labels {
+            String::new()
+        } else if p == Part::Wifi {
             wifi_title(r, a, status.is_none())
+        } else if width >= 13 {
+            "BLUETOOTH".into()
         } else {
-            bluetooth_title(r, a, status.is_none())
+            "BT".into()
         };
         let inner = outline(
             b,
@@ -99,9 +107,6 @@ pub(crate) fn summary(p: Part, a: &App) -> String {
 }
 
 fn wifi_title(r: Rect, a: &App, connected: bool) -> String {
-    if !a.cfg.teardown.labels {
-        return String::new();
-    }
     let mut title = "WI-FI".to_string();
     if !connected {
         return title;
@@ -135,32 +140,6 @@ fn wifi_title(r: Rect, a: &App, connected: bool) -> String {
     title
 }
 
-fn bluetooth_title(r: Rect, a: &App, ready: bool) -> String {
-    let count = a.control.bluetooth.connected().count();
-    if !a.cfg.teardown.labels {
-        return if ready {
-            count.to_string()
-        } else {
-            String::new()
-        };
-    }
-    let available = r.width.saturating_sub(2) as usize;
-    if !ready {
-        return if available >= 9 { "BLUETOOTH" } else { "BT" }.into();
-    }
-    let name = if available >= 12 + count.to_string().len() {
-        "BLUETOOTH"
-    } else {
-        "BT"
-    };
-    let full = format!("{name} {count} connected");
-    if full.len() <= available {
-        full
-    } else {
-        format!("{name} · {count}")
-    }
-}
-
 // Keep the right-hand value intact even when a device name contains wide glyphs.
 fn pair(b: &mut Buffer, r: Rect, y: u16, left: &str, right: &str, colors: (Color, Color)) {
     let x = r.width.saturating_sub(right.width() as u16);
@@ -179,26 +158,20 @@ fn wifi(b: &mut Buffer, r: Rect, a: &App) {
     let w = &a.control.wifi;
     let width = r.width as usize;
     let ssid = summary(Part::Wifi, a);
-    if let Some(channel) = w.channel.filter(|_| ssid.width() + 7 <= width) {
-        pair(
-            b,
-            r,
-            0,
-            &ssid,
-            &format!("ch {channel}"),
-            (t.bright, t.muted),
-        );
+    let channel = w.channel.map(|n| format!("ch {n}"));
+    if let Some(ch) = channel.filter(|ch| ssid.width() + ch.len() < width) {
+        pair(b, r, 0, &ssid, &ch, (t.text, t.muted));
     } else {
-        line(b, r, 0, truncate(&ssid, width), t.bright);
+        line(b, r, 0, truncate(&ssid, width), t.text);
     }
     let signal = w.rssi.map_or("—".into(), |v| format!("{v} dBm"));
     let tx = w.tx_mbps.map_or("—".into(), |v| format!("{v:.0}"));
     if r.height >= 4 {
         let band = w.band.as_deref().unwrap_or("—");
         if signal.width() + band.width() < width {
-            pair(b, r, 1, &signal, band, (t.net, t.text));
+            pair(b, r, 1, &signal, band, (t.text, t.muted));
         } else {
-            line(b, r, 1, &signal, t.net);
+            line(b, r, 1, &signal, t.text);
         }
         let full = format!("TX {tx} Mbps");
         line(
@@ -210,7 +183,7 @@ fn wifi(b: &mut Buffer, r: Rect, a: &App) {
             } else {
                 format!("TX {tx}M")
             },
-            t.net,
+            t.text,
         );
     } else {
         let mut rate = format!("TX {tx} Mbps");
@@ -226,9 +199,9 @@ fn wifi(b: &mut Buffer, r: Rect, a: &App) {
             dbm = w.rssi.map_or("—".into(), |v| v.to_string());
         }
         if dbm.width() + rate.width() < width {
-            pair(b, r, 1, &dbm, &rate, (t.net, t.text));
+            pair(b, r, 1, &dbm, &rate, (t.text, t.muted));
         } else {
-            line(b, r, 1, format!("TX {tx}"), t.net);
+            line(b, r, 1, format!("TX {tx}"), t.text);
         }
     }
     quality(b, r, if r.height >= 4 { 3 } else { 2 }, a);
@@ -275,7 +248,7 @@ fn quality(b: &mut Buffer, r: Rect, y: u16, a: &App) {
         &missed,
         (
             if ms.is_some() { t.text } else { t.warn },
-            if loss > 0. { t.warn } else { t.net },
+            if loss > 0. { t.warn } else { t.muted },
         ),
     );
 }
@@ -342,6 +315,16 @@ fn earbuds(b: &mut Buffer, r: Rect, d: &Device, t: &Theme) {
 fn bluetooth(b: &mut Buffer, r: Rect, a: &App) {
     let c = &a.control;
     let t = &a.theme;
+    let count = c.bluetooth.connected().count();
+    let mut label = format!("{count} connected");
+    if label.len() > r.width as usize {
+        label = format!("{count} conn.");
+    }
+    line(b, r, 0, label, t.memory);
+    let r = row(r, 1, r.height.saturating_sub(1));
+    if r.is_empty() {
+        return;
+    }
     let (pods, single): (Vec<_>, Vec<_>) = c
         .bluetooth
         .connected()
@@ -349,12 +332,9 @@ fn bluetooth(b: &mut Buffer, r: Rect, a: &App) {
     let rows = r.height as usize;
     let pages = pods.len() + single.len().div_ceil(rows);
     if pages == 0 {
-        let status = if c.bluetooth.powered == Some(false) {
-            "Off"
-        } else {
-            "No devices"
-        };
-        line(b, r, 0, truncate(status, r.width as usize), t.muted);
+        if c.bluetooth.powered == Some(false) {
+            line(b, r, 0, "Off", t.muted);
+        }
         return;
     }
     let index = (c.bluetooth_since.elapsed().as_secs() / 3) as usize % pages;
@@ -451,21 +431,32 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        let first = page(&mut app, 21, 3, 0);
-        assert_eq!(first, ["AirPods Pro", "L 94% R 96%", "Case 68%"]);
-        assert_eq!(page(&mut app, 21, 3, 2), first);
+        let first = page(&mut app, 21, 4, 0);
         assert_eq!(
-            page(&mut app, 21, 3, 3),
-            ["Keychron K8 Pro 58%", "MX Master 3S 76%", "Unknown —"]
+            first,
+            ["4 connected", "AirPods Pro", "L 94% R 96%", "Case 68%"]
         );
-        assert_eq!(page(&mut app, 21, 3, 6), first);
+        assert_eq!(page(&mut app, 21, 4, 2), first);
         assert_eq!(
-            page(&mut app, 21, 2, 0),
-            ["AirPods Pro 94%", "Keychron K8 Pro 58%"]
+            page(&mut app, 21, 4, 3),
+            [
+                "4 connected",
+                "Keychron K8 Pro 58%",
+                "MX Master 3S 76%",
+                "Unknown —"
+            ]
+        );
+        assert_eq!(page(&mut app, 21, 4, 6), first);
+        assert_eq!(
+            page(&mut app, 21, 3, 0),
+            ["4 connected", "AirPods Pro 94%", "Keychron K8 Pro 58%"]
         );
         app.control.bluetooth.devices[0].battery = Some(50);
-        assert_eq!(page(&mut app, 21, 2, 3), ["MX Master 3S 76%", "Unknown —"]);
-        assert_eq!(page(&mut app, 9, 3, 0)[0], "Pods 50%");
+        assert_eq!(
+            page(&mut app, 21, 3, 3),
+            ["4 connected", "MX Master 3S 76%", "Unknown —"]
+        );
+        assert_eq!(page(&mut app, 9, 4, 0)[1], "Pods 50%");
     }
 
     #[test]

@@ -536,10 +536,10 @@ impl ControlCenter {
                 Tab::Display => native(&["display".into()], cancel).map(Snapshot::Displays),
                 Tab::Sound => native(&["sound".into()], cancel).map(Snapshot::Sound),
                 Tab::NowPlaying => native(&["media-sources".into()], cancel).map(Snapshot::Media),
+                #[cfg(not(target_os = "macos"))]
+                Tab::Bluetooth => Err("Bluetooth inventory requires macOS".into()),
+                #[cfg(target_os = "macos")]
                 Tab::Bluetooth => {
-                    if !cfg!(target_os = "macos") {
-                        return Err("Bluetooth inventory requires macOS".into());
-                    }
                     let (ok, bytes) = output(
                         Command::new("/usr/sbin/system_profiler").args([
                             "SPBluetoothDataType",
@@ -553,7 +553,17 @@ impl ControlCenter {
                     if !ok {
                         return Err("macOS Bluetooth inventory unavailable".into());
                     }
-                    bluetooth_json(&bytes).map(Snapshot::Bluetooth)
+                    let mut bt = bluetooth_json(&bytes)?;
+                    if bt.connected().any(|d| d.battery.is_none())
+                        && let Ok((true, power)) = output(
+                            Command::new("/usr/bin/pmset").args(["-g", "accps", "-xml"]),
+                            Duration::from_secs(2),
+                            cancel,
+                        )
+                    {
+                        bt.fill_batteries(&power);
+                    }
+                    Ok(Snapshot::Bluetooth(bt))
                 }
             }));
         }
