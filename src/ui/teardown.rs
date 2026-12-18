@@ -1046,13 +1046,11 @@ fn physical(b: &mut Buffer, c: Rect, available: Rect, a: &mut App) {
 fn core_map(b: &mut Buffer, r: Rect, tiers: &[Tier], t: &Theme, ascii: bool) {
     let rows = tiers.len() as u16;
     let longest = tiers.iter().map(|tier| tier.cores.len()).max().unwrap_or(0) as u16;
-    if longest == 0 || r.height < rows || r.width < longest + 2 {
+    if longest == 0 || r.height < rows || r.width < longest {
         return;
     }
     // Keep one column per core, separating them when the chip is wide enough.
-    let stride = if r.width > longest * 2 { 2 } else { 1 };
-    let span = 2 + (longest - 1) * stride + 1;
-    let left = (r.width - span) / 2;
+    let stride = if r.width >= longest * 2 - 1 { 2 } else { 1 };
     let height = if r.height > rows * 2 && !ascii { 2 } else { 1 };
     let gap = u16::from(r.height >= rows * (height + 1));
     let top = (r.height - (rows * height + (rows - 1) * gap)).div_ceil(2);
@@ -1063,10 +1061,18 @@ fn core_map(b: &mut Buffer, r: Rect, tiers: &[Tier], t: &Theme, ascii: bool) {
         } else {
             t.cpu
         };
-        text(b, r, left, base, truncate(&tier.label, 1), color);
-        let offset = (longest - tier.cores.len() as u16) * stride / 2;
+        let count = tier.cores.len() as u16;
+        let span = count.saturating_sub(1) * stride + 1;
+        let spare = r.width - span;
+        // Put an odd spare cell between the two halves to keep both margins equal.
+        let middle_gap = if count.is_multiple_of(2) {
+            spare % 2
+        } else {
+            0
+        };
         for (j, core) in tier.cores.iter().enumerate() {
-            let x = left + 2 + offset + j as u16 * stride;
+            let j = j as u16;
+            let x = spare / 2 + j * stride + if j >= count / 2 { middle_gap } else { 0 };
             let active = core.active.clamp(0., 1.);
             let units = (active * f32::from(height * 8)).round() as u16;
             for dy in 0..height {
